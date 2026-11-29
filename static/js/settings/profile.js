@@ -8,7 +8,6 @@
   const submit = document.getElementById('profileSubmit');
   const toggle = document.getElementById('passwordToggle');
   const panel = document.getElementById('passwordPanel');
-  const nameRe = /^[a-zA-Z\sñÑáéíóúÁÉÍÓÚüÜ]+$/;
 
   form.elements.name.value = (Hook.user && Hook.user.name) || '';
   form.elements.email.value = (Hook.user && Hook.user.email) || '';
@@ -27,7 +26,7 @@
   const v = ui.validator(
     form,
     {
-      name: [ui.rules.required, ui.rules.pattern(nameRe)],
+      name: [ui.rules.required, ui.rules.personName],
       email: [ui.rules.required, ui.rules.email],
       newPassword: [ui.rules.password],
       repeatNewPassword: [[(val, all) => !all.newPassword || val === all.newPassword, 'Las contraseñas no coinciden.']],
