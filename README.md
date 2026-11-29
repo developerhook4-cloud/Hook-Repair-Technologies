@@ -42,8 +42,11 @@ corre lo mismo en cada pull request y en cada push a `main`: `gofmt`, `go vet`,
 - Despliegue continuo: cada push a `main` se despliega solo, pero Railway
   espera a que el CI de GitHub (`test`) pase (*Wait for CI*). Si el CI falla,
   no se despliega.
-- `railway.json` define el healthcheck (`GET /health`): un deploy que no
-  responde no reemplaza al que está en línea.
+- La configuración del servicio vive en `.railway/railway.py` (Infrastructure
+  as Code): rama, Wait for CI, Railpack y healthcheck (`GET /health`; un deploy
+  que no responde no reemplaza al que está en línea). Las variables no se
+  manejan ahí. Para cambiarla: `pip install railway-sdk`, editar el archivo,
+  `railway config plan` para ver el cambio y `railway config apply`.
 - La base MySQL no tiene acceso público. Para consultarla o cargar el catálogo
   SEPOMEX se abre un túnel con `railway connect MySQL --tunnel-only` (requiere
   una llave SSH registrada con `railway ssh keys add`).
