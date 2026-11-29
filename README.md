@@ -39,6 +39,14 @@ corre lo mismo en cada pull request y en cada push a `main`: `gofmt`, `go vet`,
 - Variables del servicio: `MYSQL_URL=${{MySQL.MYSQL_URL}}`, `SESSION_SECRET`,
   `COOKIE_SECURE=true` y, la primera vez, `SEED_ADMIN_PASSWORD`.
 - Railway detecta `go.mod` y compila solo. `PORT` lo pone Railway.
+- Despliegue continuo: cada push a `main` se despliega solo, pero Railway
+  espera a que el CI de GitHub (`test`) pase (*Wait for CI*). Si el CI falla,
+  no se despliega.
+- `railway.json` define el healthcheck (`GET /health`): un deploy que no
+  responde no reemplaza al que está en línea.
+- La base MySQL no tiene acceso público. Para consultarla o cargar el catálogo
+  SEPOMEX se abre un túnel con `railway connect MySQL --tunnel-only` (requiere
+  una llave SSH registrada con `railway ssh keys add`).
 
 ## Estructura
 
