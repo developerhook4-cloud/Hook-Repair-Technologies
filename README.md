@@ -45,7 +45,7 @@ corre lo mismo en cada pull request y en cada push a `main`: `gofmt`, `go vet`,
 - La configuración del servicio vive en `.railway/railway.py` (Infrastructure
   as Code): rama, Wait for CI, Railpack y healthcheck (`GET /health`; un deploy
   que no responde no reemplaza al que está en línea). Las variables no se
-  manejan ahí. Para cambiarla: `pip install railway-sdk`, editar el archivo,
+  manejan ahí. Para cambiarla: `pip install -r .railway/requirements.txt`, editar el archivo,
   `railway config plan` para ver el cambio y `railway config apply`.
 - La base MySQL no tiene acceso público. Para consultarla o cargar el catálogo
   SEPOMEX se abre un túnel con `railway connect MySQL --tunnel-only` (requiere

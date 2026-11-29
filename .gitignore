@@ -28,3 +28,6 @@ Thumbs.db
 
 # Catálogo SEPOMEX: sus términos prohíben distribuirlo; se descarga aparte (ver db/data/README.md)
 /db/data/sepomex.tsv*
+
+# Caché de Python del SDK de Railway (.railway/)
+__pycache__/
