@@ -287,3 +287,26 @@ func TestCookieInventadaNoEntra(t *testing.T) {
 	r := a.do(&http.Cookie{Name: auth.SessionName, Value: "MTcwMDAwMDAwMHxmb3JqYWRhfA=="}, "GET", "/api/organizations/mine", nil)
 	expect(t, "cookie inventada", r, http.StatusUnauthorized)
 }
+
+// KAN-105: el resumen contiene datos de inventario y requiere Inventory.View.
+func TestDashboardSummaryRequiresInventoryView(t *testing.T) {
+	s := newShop(t)
+	a := s.app
+
+	expect(
+		t,
+		"Administrador GET dashboard summary",
+		a.do(s.Admin, "GET", s.path("/dashboard/summary"), nil),
+		http.StatusOK,
+	)
+
+	posOnlyRole := s.newRole(t, "Solo POS", models.ViewPos)
+	_, _, posOnlyUser := s.newUser(t, posOnlyRole)
+
+	expect(
+		t,
+		"rol sin Inventory.View GET dashboard summary",
+		a.do(posOnlyUser, "GET", s.path("/dashboard/summary"), nil),
+		http.StatusForbidden,
+	)
+}

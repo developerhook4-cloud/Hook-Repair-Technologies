@@ -234,7 +234,7 @@ func setupRouter() *gin.Engine {
 	crud("/products", models.ViewInventory, models.UpdateInventory, models.DeleteInventory,
 		h.ListProducts, h.GetProduct, h.CreateProduct, h.UpdateProduct, h.UpdateProductStatus, h.DeleteProduct)
 
-	tenant.GET("/dashboard/summary", h.GetDashboardSummary)
+	tenant.GET("/dashboard/summary", h.RequirePermission(models.ViewInventory), h.GetDashboardSummary)
 	mv := tenant.Group("/inventory/movements")
 	mv.GET("", h.RequirePermission(models.ViewInventory), h.ListMovements)
 	mv.GET("/:id", h.RequirePermission(models.ViewInventory), h.GetMovement)
