@@ -70,8 +70,8 @@
   ];
 
   function renderList() {
-    const term = document.getElementById('search').value.trim().toLowerCase();
-    const rows = term ? organizations.filter((o) => ui.norm(o.name).includes(term) || ui.norm(o.email).includes(term)) : organizations;
+    const term = document.getElementById('search').value;
+    const rows = ui.filterOrganizations(organizations, term);
     const box = document.getElementById('orgTable');
     box.innerHTML = '';
     box.appendChild(appTable(orgColumns, rows, { selectedId: selected && selected.id, onRow: selectOrg }));
@@ -225,7 +225,7 @@
     const v = ui.validator(
       form,
       {
-        name: [ui.rules.required],
+        name: [ui.rules.required,ui.rules.organizationName],
         email: [ui.rules.required, ui.rules.email],
         postCode: [ui.rules.pattern(/^[0-9]+$/)],
       },

@@ -52,6 +52,19 @@
   /** Normaliza texto para búsquedas (sin mayúsculas). */
   ui.norm = (v) => (v === null || v === undefined ? '' : String(v).toLowerCase());
 
+  /** Filtra organizaciones por nombre o correo, sin distinguir mayúsculas. */
+  ui.filterOrganizations = (organizations, search) => {
+    const term = ui.norm(search).trim();
+
+    if (!term) return organizations;
+
+    return organizations.filter(
+    (org) =>
+      ui.norm(org.name).includes(term) ||
+      ui.norm(org.email).includes(term),
+    );
+  };
+
   // ── Toast ───────────────────────────────────────────────────────────
 
   let toastTimer = null;
@@ -838,6 +851,8 @@
 
   ui.rules = {
     required: [(v) => !!v, 'Este campo es obligatorio.'],
+    organizationName: [(v) => !v || /^[\p{L}\p{M}\p{N}\s.,&/'’()-]+$/u.test(v),'Usa letras, números, espacios o signos comunes: . , & / \' ( ) -',],
+    personName: [(v) => !v || /^[\p{L}\p{M}\s'’-]+$/u.test(v),'Usa solo letras, espacios, apóstrofes o guiones.',],
     email: [(v) => !v || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v), 'El formato debe ser válido.'],
     pattern: (re) => [(v) => !v || re.test(v), 'El formato ingresado no es válido.'],
     phone: [(v) => ui.isPhone(v), 'Solo números, máximo 15 dígitos.'],
