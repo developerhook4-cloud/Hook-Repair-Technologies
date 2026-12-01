@@ -36,6 +36,7 @@
 
   let products = [];
   let suppliers = [];
+  let lookupsAvailable = false;
 
   const state = ui.listState({
     perPage: 5,
@@ -66,18 +67,52 @@
   }
 
   async function load() {
+    lookupsAvailable = false;
+    products = [];
+    suppliers = [];
+
     try {
-      const [orders, prods, sups] = await Promise.all([Hook.get(endpoint), Hook.get(Hook.org('products')), Hook.get(Hook.org('suppliers')).catch(() => [])]);
+      const orders = await Hook.get(endpoint);
+      state.set(orders);
+    }
+
+    catch (err) {
+      ui.error(err, 'No se pudieron cargar las órdenes de compra.');
+      return;
+    }
+
+    if (!canEdit) return;
+
+    try {
+      const [prods, sups] = await Promise.all([
+        Hook.get(Hook.org('products')),
+        Hook.get(Hook.org('suppliers')),
+      ]);
+
       products = prods.filter((p) => p.active);
       suppliers = sups.filter((s) => s.active);
-      state.set(orders);
-    } catch (err) {
-      ui.error(err, 'No se pudieron cargar las órdenes de compra.');
+      lookupsAvailable = true;
+    }
+    catch (err) {
+      console.error(err);
+      ui.toast(
+        err.status === 403
+        ? 'Puedes consultar órdenes, pero faltan permisos para cargar productos o proveedores.'
+        : 'No se pudieron cargar los productos o proveedores para crear órdenes.',
+        'error',
+      );
     }
   }
 
   // ── Crear orden ─────────────────────────────────────────────────────
   function openCreate() {
+    if (!lookupsAvailable) {
+     ui.toast(
+      'No se puede crear una orden sin cargar productos y proveedores.',
+      'error',
+      );
+      return;
+    }
     const order = { supplierId: null, lines: [], status: 'Pending', paymentStatus: 'Unpaid' };
     const today = new Date().toLocaleDateString('en-CA');
     const m = ui.modal(`

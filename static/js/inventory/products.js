@@ -13,6 +13,7 @@
   let brands = [];
   let models = [];
   let suppliers = [];
+  let lookupsAvailable = false;
   let filters = { name: '', category: '', brand: '', model: '', supplier: '' };
   let statusFilter = ''; // tarjetas "Bajo stock" / "Agotados"
 
@@ -97,21 +98,44 @@
   }
 
   async function load() {
+    lookupsAvailable = false;
+    categories = [];
+    brands = [];
+    models = [];
+    suppliers = [];
+
     try {
-      const [products, cats, brs, mds, sups] = await Promise.all([
-        Hook.get(endpoint),
-        Hook.get(Hook.org('categories')).catch(() => []),
-        Hook.get(Hook.org('brands')).catch(() => []),
-        Hook.get(Hook.org('models')).catch(() => []),
-        Hook.get(Hook.org('suppliers')).catch(() => []),
+      const products = await Hook.get(endpoint);
+      state.set(products.filter((p) => p.active));
+    }
+    catch (err) {
+      ui.error(err, 'No se pudieron cargar los productos.');
+      return;
+    }
+
+    try {
+      const [cats, brs, mds, sups] = await Promise.all([
+        Hook.get(Hook.org('categories')),
+        Hook.get(Hook.org('brands')),
+        Hook.get(Hook.org('models')),
+        Hook.get(Hook.org('suppliers')),
       ]);
+
       categories = cats.filter((c) => c.active);
       brands = brs.filter((b) => b.active);
       models = mds.filter((m) => m.active);
       suppliers = sups.filter((s) => s.active);
-      state.set(products.filter((p) => p.active));
-    } catch (err) {
-      ui.error(err, 'No se pudieron cargar los productos.');
+      lookupsAvailable = true;
+    }
+
+    catch (err) {
+     console.error(err);
+     ui.toast(
+        err.status === 403
+         ? 'Puedes consultar productos, pero faltan permisos para cargar catálogos o proveedores.'
+         : 'No se pudieron cargar los catálogos o proveedores.',
+        'error',
+      );
     }
   }
 
@@ -119,6 +143,13 @@
 
   // ── Crear / editar ──────────────────────────────────────────────────
   function openModal(product) {
+    if (!lookupsAvailable) {
+      ui.toast(
+      'No se pueden crear ni editar productos sin cargar catálogos y proveedores.',
+      'error',
+      );
+      return;
+    }
     const editing = !!product;
     const p = product || {};
     const cur = {

@@ -62,7 +62,9 @@
       { key: 'customerType', label: 'Tipo de cliente', width: 180, sort: 'type', render: (c) => typePill(c.customerType), text: (c) => (c.customerType === 1 ? 'Distribuidor' : 'Cliente') },
       { key: 'active', label: 'Estado', width: 120, render: (c) => ui.statusPill(c.active), text: (c) => (c.active ? 'Activo' : 'Inactivo') },
     ],
-    actions: () => ui.actionBtn('edit', 'pen', 'Editar') + ui.actionBtn('delete', 'trash-can', 'Eliminar'),
+    actions: () =>
+      (Hook.can('Customers.Update') ? ui.actionBtn('edit', 'pen', 'Editar') : '') +
+      (Hook.can('Customers.Delete') ? ui.actionBtn('delete', 'trash-can', 'Eliminar') : ''),
     onAction: (action, c) => (action === 'edit' ? openModal(c) : action === 'delete' ? openDelete(c) : null),
   });
 
@@ -304,7 +306,9 @@
     });
   }
 
-  document.getElementById('addBtn').addEventListener('click', () => openModal(null));
+  const addBtn = document.getElementById('addBtn');
+  addBtn.hidden = !Hook.can('Customers.Update');
+  if (!addBtn.hidden) addBtn.addEventListener('click', () => openModal(null));
   ui.bindSearch(document.getElementById('search'), state);
   load();
 })();

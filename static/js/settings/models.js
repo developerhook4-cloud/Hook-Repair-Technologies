@@ -21,7 +21,10 @@
           <h4 class="label-normal card-row__title">${esc(m.name)}</h4>
           <p class="body-normal card-row__sub">${esc(m.brandName || 'Sin Marca')}</p>
         </div>
-        ${ui.cardButtons()}
+        ${ui.cardButtons({
+          canEdit: Hook.can('Catalogs.Update'),
+          canDelete: Hook.can('Catalogs.Delete'),
+        })}
       </div>`,
     onAction: (action, m) => (action === 'edit' ? openModal(m) : openDelete(m)),
   });
@@ -104,7 +107,9 @@
     });
   }
 
-  document.getElementById('addBtn').addEventListener('click', () => openModal(null));
+  const addBtn = document.getElementById('addBtn');
+  addBtn.hidden = !Hook.can('Catalogs.Update');
+  if (!addBtn.hidden) addBtn.addEventListener('click', () => openModal(null));
   ui.bindSearch(document.getElementById('search'), state);
   load();
 })();

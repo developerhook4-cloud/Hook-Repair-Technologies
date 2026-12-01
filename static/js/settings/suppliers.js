@@ -24,7 +24,9 @@
       { key: 'email', label: 'Email', width: 240, sort: 'email', title: (s) => s.email },
       { key: 'active', label: 'Estado', width: 120, render: (s) => ui.statusPill(s.active), text: (s) => (s.active ? 'Activo' : 'Inactivo') },
     ],
-    actions: () => ui.actionBtn('edit', 'pen', 'Editar') + ui.actionBtn('delete', 'trash-can', 'Eliminar'),
+    actions: () =>
+      (Hook.can('Suppliers.Update') ? ui.actionBtn('edit', 'pen', 'Editar') : '') +
+      (Hook.can('Suppliers.Delete') ? ui.actionBtn('delete', 'trash-can', 'Eliminar') : ''),
     onAction: (action, s) => (action === 'edit' ? openModal(s) : action === 'delete' ? openDelete(s) : null),
   });
 
@@ -129,7 +131,9 @@
     });
   }
 
-  document.getElementById('addBtn').addEventListener('click', () => openModal(null));
+  const addBtn = document.getElementById('addBtn');
+  addBtn.hidden = !Hook.can('Suppliers.Update');
+  if (!addBtn.hidden) addBtn.addEventListener('click', () => openModal(null));
   ui.bindSearch(document.getElementById('search'), state);
   load();
 })();

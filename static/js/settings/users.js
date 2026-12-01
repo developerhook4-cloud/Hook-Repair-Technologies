@@ -6,6 +6,7 @@
   const endpoint = Hook.org('users');
   const emailRe = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
   let roles = [];
+  let rolesAvailable = false;
 
   const state = ui.listState({
     perPage: 5,
@@ -22,7 +23,7 @@
       { key: 'roleName', label: 'Rol', width: 250 },
       { key: 'active', label: 'Estado', width: 150, render: (u) => ui.statusPill(u.active), text: (u) => (u.active ? 'Activo' : 'Inactivo') },
     ],
-    actions: (u) => ui.actionBtn('edit', 'pen', 'Editar') + (Hook.user && u.id === Hook.user.id ? '' : ui.actionBtn('delete', 'trash-can', 'Eliminar')),
+    actions: (u) => (Hook.can('Users.Update') ? ui.actionBtn('edit', 'pen', 'Editar') : '') + (Hook.can('Users.Delete') && !(Hook.user && u.id === Hook.user.id)? ui.actionBtn('delete', 'trash-can', 'Eliminar'): ''),
     onAction: (action, u) => (action === 'edit' ? openModal(u) : action === 'delete' ? openDelete(u) : null),
   });
 
@@ -32,12 +33,33 @@
   }
 
   async function load() {
+    rolesAvailable = false;
+    roles = [];
+
     try {
-      const [users, roleRes] = await Promise.all([Hook.get(endpoint), Hook.get(Hook.org('roles')).catch(() => ({ roles: [] }))]);
-      roles = (roleRes.roles || []).filter((r) => r.active);
-      state.set(users);
-    } catch (err) {
+    const users = await Hook.get(endpoint);
+    state.set(users);
+    }
+    catch (err) {
       ui.error(err, 'No se pudieron cargar los usuarios.');
+      return;
+    }
+
+    if (!Hook.can('Users.Update')) return;
+
+    try {
+      const roleRes = await Hook.get(Hook.org('roles'));
+      roles = (roleRes.roles || []).filter((r) => r.active);
+      rolesAvailable = true;
+    }
+    catch (err) {
+      console.error(err);
+     ui.toast(
+       err.status === 403
+          ? 'Puedes consultar empleados, pero necesitas permiso para consultar roles antes de crearlos o editarlos.'
+          : 'No se pudieron cargar los roles necesarios para crear o editar empleados.',
+        'error',
+      );
     }
   }
 
@@ -49,6 +71,13 @@
     </div>`;
 
   function openModal(user) {
+    if (!rolesAvailable) {
+      ui.toast(
+      'No se pueden crear ni editar empleados sin cargar los roles.',
+      'error',
+      );
+      return;
+    }
     const editing = !!user;
     const u = user || {};
     const cur = { roleId: editing ? u.roleId : null, active: editing ? u.active : true };
@@ -155,7 +184,9 @@
     });
   }
 
-  document.getElementById('addBtn').addEventListener('click', () => openModal(null));
+  const addBtn = document.getElementById('addBtn');
+  addBtn.hidden = !Hook.can('Users.Update');
+  if (!addBtn.hidden) addBtn.addEventListener('click', () => openModal(null));
   ui.bindSearch(document.getElementById('search'), state);
   load();
 })();

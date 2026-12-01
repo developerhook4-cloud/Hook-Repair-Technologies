@@ -8,6 +8,7 @@
   let categories = [];
   let brands = [];
   let models = [];
+  let catalogsAvailable = false;
 
   const deviceName = (s) => `${s.brandName || ''} ${s.modelName || ''}`.trim() || 'General';
 
@@ -30,7 +31,9 @@
       { key: 'publicPrice', label: 'Precio Público', width: 140, sort: 'publicPrice', cellClass: 'data-table__td--price', render: (s) => ui.money(s.publicPrice), text: (s) => ui.money(s.publicPrice) },
       { key: 'distributorPrice', label: 'Precio Distribuidor', width: 160, sort: 'distributorPrice', render: (s) => ui.money(s.distributorPrice), text: (s) => ui.money(s.distributorPrice) },
     ],
-    actions: () => ui.actionBtn('edit', 'pen', 'Editar') + ui.actionBtn('delete', 'trash-can', 'Eliminar'),
+    actions: () =>
+      (Hook.can('Services.Update') ? ui.actionBtn('edit', 'pen', 'Editar') : '') +
+      (Hook.can('Services.Delete') ? ui.actionBtn('delete', 'trash-can', 'Eliminar') : ''),
     onAction: (action, s) => (action === 'edit' ? openModal(s) : action === 'delete' ? openDelete(s) : null),
   });
 
@@ -40,23 +43,53 @@
   }
 
   async function load() {
+    catalogsAvailable = false;
+    categories = [];
+    brands = [];
+    models = [];
+
     try {
-      const [services, cats, brs, mds] = await Promise.all([
-        Hook.get(endpoint),
-        Hook.get(Hook.org('categories')),
-        Hook.get(Hook.org('brands')),
-        Hook.get(Hook.org('models')),
+    const services = await Hook.get(endpoint);
+    state.set(services.filter((s) => s.active));
+    }
+
+    catch (err) {
+    ui.error(err, 'No se pudieron cargar los servicios.');
+    return;
+    }
+
+    try {
+      const [cats, brs, mds] = await Promise.all([
+      Hook.get(Hook.org('categories')),
+      Hook.get(Hook.org('brands')),
+      Hook.get(Hook.org('models')),
       ]);
+
       categories = cats.filter((c) => c.active);
       brands = brs.filter((b) => b.active);
       models = mds.filter((m) => m.active);
-      state.set(services.filter((s) => s.active));
-    } catch (err) {
-      ui.error(err, 'No se pudieron cargar los servicios.');
+      catalogsAvailable = true;
+    }
+
+    catch (err) {
+      console.error(err);
+      ui.toast(
+       err.status === 403
+         ? 'Puedes consultar servicios, pero necesitas permiso para consultar catálogos antes de crearlos o editarlos.'
+          : 'No se pudieron cargar los catálogos necesarios para crear o editar servicios.',
+        'error',
+      );
     }
   }
 
   function openModal(service) {
+    if (!catalogsAvailable) {
+      ui.toast(
+      'No se pueden crear ni editar servicios sin cargar los catálogos.',
+      'error',
+      );
+      return;
+    }
     const editing = !!service;
     const cur = {
       categoryId: editing ? service.categoryId : null,
@@ -172,7 +205,9 @@
     });
   }
 
-  document.getElementById('addBtn').addEventListener('click', () => openModal(null));
+  const addBtn = document.getElementById('addBtn');
+addBtn.hidden = !Hook.can('Services.Update');
+if (!addBtn.hidden) addBtn.addEventListener('click', () => openModal(null));
   ui.bindSearch(document.getElementById('search'), state);
   load();
 })();
