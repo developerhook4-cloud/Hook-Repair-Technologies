@@ -144,12 +144,15 @@
    * Modal de "Eliminar …" (triángulo rojo, Cancelar / Sí, eliminar).
    * onConfirm puede ser async; si falla, el modal se queda abierto.
    */
-  ui.confirmDelete = function ({ title, message, name, confirmText = 'Sí, eliminar', onConfirm }) {
+  ui.confirmDelete = function ({ title, message, name, detail, confirmText = 'Sí, eliminar', onConfirm }) {
     const m = ui.modal(`
       <div class="modal-card modal-card--confirm">
         <div class="confirm__icon">${ui.icon('triangle-exclamation')}</div>
         <h3 class="heading-5 confirm__title">${esc(title)}</h3>
-        <p class="body-normal confirm__text">${esc(message)} <strong>“${esc(name)}”</strong>?</p>
+        <p class="body-normal confirm__text">
+          ${esc(message)} <strong>“${esc(name)}”</strong>?
+          ${detail ? `<strong class="confirm__detail">${esc(detail)}</strong>` : ''}
+        </p>
         <div class="confirm__actions">
           <button type="button" data-close class="btn btn--soft confirm__btn">Cancelar</button>
           <button type="button" data-confirm class="btn btn--primary confirm__btn">${esc(confirmText)}</button>
@@ -556,12 +559,25 @@
     };
   };
 
-  /** Botones de editar / eliminar de las listas de tarjetas. */
-  ui.cardButtons = () => `
+  /** Acciones de los catálogos en las listas de tarjetas. */
+  ui.cardButtons = ({ canEdit, canDelete, active }) => `
     <div class="card-actions">
-      <button type="button" data-action="edit" title="Editar" class="card-btn">${ui.icon('pen')}</button>
-      <button type="button" data-action="delete" title="Eliminar" class="card-btn card-btn--delete">${ui.icon('trash-can')}</button>
+      ${canDelete ? `<button type="button" data-action="status" class="card-btn card-btn--status">${active ? 'Desactivar' : 'Reactivar'}</button>` : ''}
+      ${canEdit ? `<button type="button" data-action="edit" aria-label="Editar" title="Editar" class="card-btn">${ui.icon('pen')}</button>` : ''}
+      ${canDelete ? `<button type="button" data-action="delete" aria-label="Eliminar" title="Eliminar" class="card-btn card-btn--delete">${ui.icon('trash-can')}</button>` : ''}
     </div>`;
+
+  ui.toggleCatalogStatus = (endpoint, row, button, reload) =>
+    ui.busy(button, async () => {
+      const active = !row.active;
+      try {
+        await Hook.patch(`${endpoint}/${row.id}/status`, { active });
+        await reload();
+        ui.toast(active ? 'Registro reactivado.' : 'Registro desactivado.');
+      } catch (err) {
+        ui.error(err, 'No se pudo cambiar el estado.');
+      }
+    });
 
   /** Botones de acción de tabla (lápiz / basura / …). */
   ui.actionBtn = (action, iconName, title) =>

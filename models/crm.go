@@ -277,6 +277,57 @@ func (r *ClientRequest) args() []any {
 	}
 }
 
+type contactIdentity struct {
+	table, field, conflict string
+}
+
+var (
+	clientIdentity   = contactIdentity{"customers", "phone1", "Ya existe un cliente con el mismo nombre y teléfono principal."}
+	supplierIdentity = contactIdentity{"suppliers", "email", "Ya existe un proveedor con el mismo nombre y correo electrónico."}
+)
+
+func (k contactIdentity) check(tx *sql.Tx, orgID, id, name, value string) error {
+	// Las escrituras de contactos de una organización comparten este bloqueo.
+	// Así dos peticiones concurrentes no validan el mismo par a la vez.
+	var found int
+	err := tx.QueryRow(`SELECT 1 FROM organizations WHERE id = ? FOR UPDATE`, orgID).Scan(&found)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+
+	if id != "" {
+		var unchanged bool
+		err := tx.QueryRow(`SELECT name = ? AND `+k.field+` = ? FROM `+k.table+`
+			WHERE organization_id = ? AND id = ? AND deleted_at IS NULL FOR UPDATE`,
+			name, value, orgID, id).Scan(&unchanged)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		// Se pueden editar los otros campos de duplicados que ya existían.
+		if unchanged {
+			return nil
+		}
+	}
+
+	var taken bool
+	err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM `+k.table+`
+		WHERE organization_id = ? AND deleted_at IS NULL AND name = ? AND `+k.field+` = ?)`,
+		orgID, name, value).Scan(&taken)
+	if err != nil {
+		return err
+	}
+	if taken {
+		return Conflict("%s", k.conflict)
+	}
+	return nil
+}
+
 // CreateClient crea un cliente.
 func CreateClient(orgID string, r ClientRequest) (*Client, error) {
 	if err := r.validate(); err != nil {
@@ -285,6 +336,9 @@ func CreateClient(orgID string, r ClientRequest) (*Client, error) {
 	args := append([]any{orgID}, r.args()...)
 	var id string
 	err := withTx(func(tx *sql.Tx) error {
+		if err := clientIdentity.check(tx, orgID, "", strVal(r.Name), strVal(r.Phone1)); err != nil {
+			return err
+		}
 		var err error
 		id, err = insert(tx, `INSERT INTO customers
 			(organization_id, customer_type, name, phone1, phone2, legal_name, email,
@@ -309,6 +363,9 @@ func UpdateClient(orgID, id string, r ClientRequest) (*Client, error) {
 	}
 	args := append(r.args(), id, orgID)
 	err := withTx(func(tx *sql.Tx) error {
+		if err := clientIdentity.check(tx, orgID, id, strVal(r.Name), strVal(r.Phone1)); err != nil {
+			return err
+		}
 		res, err := tx.Exec(`UPDATE customers SET
 			customer_type=?, name=?, phone1=?, phone2=?, legal_name=?, email=?,
 			address=?, neighborhood=?, city=?, state=?, post_code=?, country=?,
@@ -447,6 +504,9 @@ func CreateSupplier(orgID string, r SupplierRequest) (*Supplier, error) {
 	}
 	var id string
 	err := withTx(func(tx *sql.Tx) error {
+		if err := supplierIdentity.check(tx, orgID, "", strVal(r.Name), strVal(r.Email)); err != nil {
+			return err
+		}
 		var err error
 		id, err = insert(tx, `INSERT INTO suppliers (organization_id, name, phone1, phone2, email, active)
 			VALUES (?,?,?,?,?,1)`, orgID, strVal(r.Name), strVal(r.Phone1), trimOrNil(r.Phone2), strVal(r.Email))
@@ -467,6 +527,9 @@ func UpdateSupplier(orgID, id string, r SupplierRequest) (*Supplier, error) {
 		return nil, err
 	}
 	err := withTx(func(tx *sql.Tx) error {
+		if err := supplierIdentity.check(tx, orgID, id, strVal(r.Name), strVal(r.Email)); err != nil {
+			return err
+		}
 		res, err := tx.Exec(`UPDATE suppliers SET name=?, phone1=?, phone2=?, email=? WHERE organization_id=? AND id=? AND deleted_at IS NULL`,
 			strVal(r.Name), strVal(r.Phone1), trimOrNil(r.Phone2), strVal(r.Email), orgID, id)
 		if err != nil {

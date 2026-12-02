@@ -5,6 +5,8 @@
   const { ui } = Hook;
   const esc = ui.esc;
   const endpoint = Hook.org('models');
+  const canEdit = Hook.can('Catalogs.Update');
+  const canDelete = Hook.can('Catalogs.Delete');
   let brands = [];
 
   const state = ui.listState({
@@ -15,15 +17,20 @@
 
   const list = ui.cardList(document.getElementById('list'), {
     emptyText: 'No se encontraron modelos.',
-    rowHtml: (m, last) => `
+    rowHtml: (m) => `
       <div class="card-row">
         <div class="card-row__text">
           <h4 class="label-normal card-row__title">${esc(m.name)}</h4>
           <p class="body-normal card-row__sub">${esc(m.brandName || 'Sin Marca')}</p>
+          ${ui.statusPill(m.active)}
         </div>
-        ${ui.cardButtons()}
+        ${ui.cardButtons({ canEdit, canDelete, active: m.active })}
       </div>`,
-    onAction: (action, m) => (action === 'edit' ? openModal(m) : openDelete(m)),
+    onAction(action, m, button) {
+      if (action === 'edit') openModal(m);
+      if (action === 'delete') openDelete(m);
+      if (action === 'status') ui.toggleCatalogStatus(endpoint, m, button, load);
+    },
   });
 
   function render() {
@@ -35,7 +42,7 @@
     try {
       const [models, brandRows] = await Promise.all([Hook.get(endpoint), Hook.get(Hook.org('brands'))]);
       brands = brandRows.filter((b) => b.active);
-      state.set(models.filter((m) => m.active));
+      state.set(models);
     } catch (err) {
       ui.error(err, 'No se pudieron cargar los modelos.');
     }
@@ -104,7 +111,7 @@
     });
   }
 
-  document.getElementById('addBtn').addEventListener('click', () => openModal(null));
+  document.getElementById('addBtn')?.addEventListener('click', () => openModal(null));
   ui.bindSearch(document.getElementById('search'), state);
   load();
 })();

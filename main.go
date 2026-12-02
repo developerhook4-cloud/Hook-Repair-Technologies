@@ -221,6 +221,7 @@ func setupRouter() *gin.Engine {
 		h.ListUsers, h.GetUser, h.CreateUser, h.UpdateUser, h.UpdateUserStatus, h.DeleteUser)
 	crud("/categories", models.ViewCatalogs, models.UpdateCatalogs, models.DeleteCatalogs,
 		h.ListCategories, h.GetCategory, h.CreateCategory, h.UpdateCategory, h.UpdateCategoryStatus, h.DeleteCategory)
+	tenant.GET("/brands/:id/delete-impact", h.RequirePermission(models.DeleteCatalogs), h.GetBrandDeleteImpact)
 	crud("/brands", models.ViewCatalogs, models.UpdateCatalogs, models.DeleteCatalogs,
 		h.ListBrands, h.GetBrand, h.CreateBrand, h.UpdateBrand, h.UpdateBrandStatus, h.DeleteBrand)
 	crud("/models", models.ViewCatalogs, models.UpdateCatalogs, models.DeleteCatalogs,
