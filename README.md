@@ -34,6 +34,16 @@ Las de integración tardan ~80 s. CI (GitHub Actions, `.github/workflows/ci.yml`
 corre lo mismo en cada pull request y en cada push a `main`: `gofmt`, `go vet`,
 `go build` y `go test` contra un MySQL 8.4.
 
+La prueba `TestPoolAfterIdle` comprueba que el pool retire una conexión ociosa
+y abra otra tras 10 minutos sin tráfico. Define `HOOK_TEST_POOL_IDLE_DSN`
+con el DSN de la instancia que quieras comprobar y ejecuta el comando siguiente.
+La prueba solo consulta el identificador de la conexión. Con `-v` se pueden
+revisar también los mensajes del driver.
+
+```bash
+go test ./db -run '^TestPoolAfterIdle$' -count=1 -v -timeout 12m
+```
+
 ## Railway
 
 - Variables del servicio: `MYSQL_URL=${{MySQL.MYSQL_URL}}`, `SESSION_SECRET`,
