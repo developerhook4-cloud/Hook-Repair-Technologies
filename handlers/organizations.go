@@ -13,12 +13,9 @@ import (
 
 // ListOrganizations — GET /api/organizations
 func ListOrganizations(c *gin.Context) {
-	orgs, err := models.GetAllOrganizations()
-	if err != nil {
-		respondError(c, err, "organization")
-		return
-	}
-	c.JSON(http.StatusOK, orgs)
+	listResponse(c, "organization", func(opts models.ListOptions) (models.Page[models.Organization], error) {
+		return models.GetAllOrganizations(opts)
+	})
 }
 
 // GetOrganization — GET /api/organizations/:id
@@ -95,12 +92,9 @@ func ListOrganizationUsers(c *gin.Context) {
 		respondError(c, err, "organization")
 		return
 	}
-	users, err := models.GetUsers(id)
-	if err != nil {
-		respondError(c, err, "user")
-		return
-	}
-	c.JSON(http.StatusOK, users)
+	listResponse(c, "user", func(opts models.ListOptions) (models.Page[models.User], error) {
+		return models.GetUsers(id, opts)
+	})
 }
 
 // ListOrganizationRoles — GET /api/organizations/:id/roles
@@ -114,12 +108,9 @@ func ListOrganizationRoles(c *gin.Context) {
 		respondError(c, err, "organization")
 		return
 	}
-	roles, err := models.GetRoles(id)
-	if err != nil {
-		respondError(c, err, "role")
-		return
-	}
-	c.JSON(http.StatusOK, roles)
+	listResponse(c, "role", func(opts models.ListOptions) (models.Page[models.Role], error) {
+		return models.GetRoles(id, opts)
+	})
 }
 
 // CreateOrganizationUser — POST /api/organizations/:id/users

@@ -32,12 +32,9 @@ func catalogStatus(kind, what, message string) gin.HandlerFunc {
 // ── Categorías: /api/:orgId/categories ─────────────────────────────────
 
 func ListCategories(c *gin.Context) {
-	out, err := models.GetCategories(orgOf(c))
-	if err != nil {
-		respondError(c, err, "category")
-		return
-	}
-	c.JSON(http.StatusOK, out)
+	listResponse(c, "category", func(opts models.ListOptions) (models.Page[models.Category], error) {
+		return models.GetCategories(orgOf(c), opts)
+	})
 }
 
 func GetCategory(c *gin.Context) {
@@ -88,12 +85,9 @@ var UpdateCategoryStatus = catalogStatus("categories", "category", "Estado de la
 // ── Marcas: /api/:orgId/brands ─────────────────────────────────────────
 
 func ListBrands(c *gin.Context) {
-	out, err := models.GetBrands(orgOf(c))
-	if err != nil {
-		respondError(c, err, "brand")
-		return
-	}
-	c.JSON(http.StatusOK, out)
+	listResponse(c, "brand", func(opts models.ListOptions) (models.Page[models.Brand], error) {
+		return models.GetBrands(orgOf(c), opts)
+	})
 }
 
 func GetBrand(c *gin.Context) {
@@ -144,12 +138,9 @@ var UpdateBrandStatus = catalogStatus("brands", "brand", "Estado de la marca act
 // ── Modelos: /api/:orgId/models ────────────────────────────────────────
 
 func ListModels(c *gin.Context) {
-	out, err := models.GetDeviceModels(orgOf(c))
-	if err != nil {
-		respondError(c, err, "model")
-		return
-	}
-	c.JSON(http.StatusOK, out)
+	listResponse(c, "model", func(opts models.ListOptions) (models.Page[models.DeviceModel], error) {
+		return models.GetDeviceModels(orgOf(c), opts)
+	})
 }
 
 func GetModel(c *gin.Context) {
@@ -200,12 +191,9 @@ var UpdateModelStatus = catalogStatus("models", "model", "Estado del modelo actu
 // ── Servicios: /api/:orgId/services ────────────────────────────────────
 
 func ListServices(c *gin.Context) {
-	out, err := models.GetServices(orgOf(c))
-	if err != nil {
-		respondError(c, err, "service")
-		return
-	}
-	c.JSON(http.StatusOK, out)
+	listResponse(c, "service", func(opts models.ListOptions) (models.Page[models.Service], error) {
+		return models.GetServices(orgOf(c), opts)
+	})
 }
 
 func GetService(c *gin.Context) {
@@ -256,12 +244,9 @@ var UpdateServiceStatus = catalogStatus("services", "service", "Estatus del serv
 // ── Clientes: /api/:orgId/clients ──────────────────────────────────────
 
 func ListClients(c *gin.Context) {
-	out, err := models.GetClients(orgOf(c))
-	if err != nil {
-		respondError(c, err, "client")
-		return
-	}
-	c.JSON(http.StatusOK, out)
+	listResponse(c, "client", func(opts models.ListOptions) (models.Page[models.Client], error) {
+		return models.GetClients(orgOf(c), opts)
+	})
 }
 
 func GetClient(c *gin.Context) {
@@ -312,12 +297,9 @@ var UpdateClientStatus = catalogStatus("clients", "client", "Estado del cliente 
 // ── Proveedores: /api/:orgId/suppliers ─────────────────────────────────
 
 func ListSuppliers(c *gin.Context) {
-	out, err := models.GetSuppliers(orgOf(c))
-	if err != nil {
-		respondError(c, err, "supplier")
-		return
-	}
-	c.JSON(http.StatusOK, out)
+	listResponse(c, "supplier", func(opts models.ListOptions) (models.Page[models.Supplier], error) {
+		return models.GetSuppliers(orgOf(c), opts)
+	})
 }
 
 func GetSupplier(c *gin.Context) {

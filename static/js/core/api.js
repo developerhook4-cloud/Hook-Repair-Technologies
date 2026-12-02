@@ -88,6 +88,37 @@
   };
 
   Hook.get = (path) => Hook.api('GET', path);
+  Hook.getPage = (path, params) => {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== '' && value != null) query.set(key, value);
+    }
+    return Hook.get(`${path}?${query}`);
+  };
+
+  Hook.getAllPages = async function (path, params = {}) {
+    const pageSize = 200;
+    const first = await Hook.getPage(path, { ...params, page: 1, pageSize });
+    const items = first.items;
+    for (let page = 2; (page - 1) * pageSize < first.total; page++) {
+      const result = await Hook.getPage(path, { ...params, page, pageSize });
+      if (!result.items.length) break;
+      items.push(...result.items);
+    }
+    return items;
+  };
+
+  const catalogs = new Map();
+  Hook.activeCatalog = function (path) {
+    if (!catalogs.has(path)) {
+      catalogs.set(path, Hook.getAllPages(path, { active: true }).catch((err) => {
+        catalogs.delete(path);
+        if (err.status === 403) return [];
+        throw err;
+      }));
+    }
+    return catalogs.get(path);
+  };
   Hook.post = (path, body) => Hook.api('POST', path, body === undefined ? {} : body);
   Hook.put = (path, body) => Hook.api('PUT', path, body);
   Hook.patch = (path, body) => Hook.api('PATCH', path, body);

@@ -16,12 +16,13 @@
     const cls = t === 'Entry' ? 'pill--success' : t === 'Exit' ? 'pill--danger' : 'pill--warning';
     return `<span class="label-small pill pill--bold ${cls}">${esc(typeLabel(t))}</span>`;
   };
-  let products = [];
+  let productFilter = '';
 
   const state = ui.listState({
+    endpoint,
     perPage: 10,
-    search: (m, t) => ui.norm(m.productName).includes(t) || ui.norm(typeLabel(m.type)).includes(t) || ui.norm(m.reason).includes(t) || ui.norm(ui.date(m.createdAtUtc)).includes(t),
-    sortValue: (m, k) => (k === 'product' ? m.productName : k === 'date' ? m.createdAtUtc : k === 'type' ? typeLabel(m.type) : m[k]),
+    params: () => ({ productId: productFilter }),
+    error: 'No se pudieron cargar los movimientos.',
     render,
   });
 
@@ -45,18 +46,12 @@
     ui.pagination(document.getElementById('pager'), { page: state.page, total: state.totalPages, onChange: (p) => state.goTo(p) });
   }
 
-  async function load() {
-    try {
-      const [movements, prods] = await Promise.all([Hook.get(endpoint), Hook.get(Hook.org('products'))]);
-      products = prods.filter((p) => p.active);
-      state.set(movements);
-    } catch (err) {
-      ui.error(err, 'No se pudieron cargar los movimientos.');
-    }
-  }
+  const load = () => state.refresh();
 
   function openCreate() {
     const cur = { productId: null, type: null, serials: [], picked: new Set() };
+    let product = null;
+    let productRequest = 0;
     const m = ui.modal(`
       <div class="modal-card modal-card--lg modal-card--visible">
         <div class="modal-body">
@@ -96,7 +91,6 @@
     const serialBox = form.querySelector('[data-serial-box]');
     // Producto serializado: la entrada captura un IMEI por pieza; la salida elige IMEI disponibles (KAN-137).
     function paintSerials() {
-      const product = products.find((p) => p.id === cur.productId);
       const q = parseInt(qty.value, 10);
       serialBox.hidden = !(product && product.isSerialized && (cur.type === 'Entry' || cur.type === 'Exit'));
       if (serialBox.hidden) return;
@@ -136,7 +130,6 @@
     });
 
     function sync(repaint = true) {
-      const product = products.find((p) => p.id === cur.productId);
       const serialized = !!(product && product.isSerialized);
       qty.readOnly = serialized && cur.type === 'Exit';
       if (repaint) paintSerials();
@@ -163,25 +156,32 @@
       save.disabled = !ok;
     }
 
-    ui.dropdown(m.el.querySelector('#ddProduct'), {
-      items: products.map((p) => ({ value: p.id, label: `${p.name} (${p.inStock})${p.isSerialized ? ' · Serializado (IMEI)' : ''}` })),
-      placeholder: products.length ? 'Seleccionar producto' : 'No hay productos',
-      onChange: (v) => ((cur.productId = v), (cur.serials = []), cur.picked.clear(), sync()),
+    const productSelect = ui.dropdown(m.el.querySelector('#ddProduct'), {
+      loadOptions: ui.productOptions,
+      placeholder: 'Seleccionar producto',
+      onChange: async (id) => {
+        const request = ++productRequest;
+        product = null;
+        cur.productId = id;
+        cur.serials = [];
+        cur.picked.clear();
+        sync();
+        try {
+          const detail = await Hook.get(Hook.org('products/' + id));
+          if (request !== productRequest || !m.el.isConnected) return;
+          product = detail;
+          sync();
+        } catch (err) {
+          if (request !== productRequest || !m.el.isConnected) return;
+          productSelect.setValue(null);
+          ui.error(err, 'No se pudo cargar el producto.');
+        }
+      },
     });
-    if (!products.length) {
-      form.insertAdjacentHTML(
-        'afterbegin',
-        `<div class="body-normal notice notice--warning span-all">
-           ${ui.icon('circle-info')}
-           <span>Todavía no hay productos. Crea uno en <a href="/inventory/products">Inventario → Productos</a> para poder registrar movimientos.</span>
-         </div>`
-      );
-    }
     ui.dropdown(m.el.querySelector('#ddType'), { items: TYPES, onChange: (v) => ((cur.type = v), (cur.serials = []), cur.picked.clear(), sync()) });
     qty.addEventListener('input', sync);
 
     function serialsToSend() {
-      const product = products.find((p) => p.id === cur.productId);
       if (!product || !product.isSerialized) return undefined;
       if (cur.type === 'Entry') return cur.serials.map((v) => v.trim());
       if (cur.type === 'Exit') return [...cur.picked];
@@ -236,8 +236,8 @@
       </div>`);
   }
 
-  function exportCSV() {
-    ui.downloadCSV('movimientos.csv', [
+  function exportCSV(event) {
+    ui.exportListCSV(event.currentTarget, 'movimientos.csv', [
       { label: 'Fecha', value: (m) => ui.dateTime(m.createdAtUtc) },
       { label: 'Producto', value: (m) => m.productName },
       { label: 'Tipo', value: (m) => typeLabel(m.type) },
@@ -245,12 +245,21 @@
       { label: 'Cantidad anterior', value: (m) => m.previousStock },
       { label: 'Nueva cantidad', value: (m) => m.currentStock },
       { label: 'Motivo', value: (m) => m.reason },
-    ], state.processed);
+    ], state);
   }
 
   const addBtn = document.getElementById('addBtn');
   if (addBtn) addBtn.addEventListener('click', openCreate);
   document.getElementById('exportBtn').addEventListener('click', exportCSV);
+  ui.dropdown(document.getElementById('productFilter'), {
+    loadOptions: (q, page) => ui.productOptions(q, page, null),
+    placeholder: 'Todos los productos', none: 'Todos los productos',
+    onChange: (id) => {
+      productFilter = id || '';
+      state.page = 1;
+      state.refresh();
+    },
+  });
   ui.bindSearch(document.getElementById('search'), state);
   load();
 })();

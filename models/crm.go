@@ -187,11 +187,11 @@ func addrField(a *NullableAddress, pick func(*NullableAddress) *string) any {
 	return trimOrNil(pick(a))
 }
 
-const clientSelect = `
-	SELECT id, name, customer_type, phone1, phone2, legal_name, email,
+const clientColumns = `id, name, customer_type, phone1, phone2, legal_name, email,
 	       address, neighborhood, city, state, post_code, country,
-	       titular_name, authorized_people, rfc, tax_regime, expense_type, active
-	FROM customers`
+	       titular_name, authorized_people, rfc, tax_regime, expense_type, active`
+const clientFrom = `customers`
+const clientSelect = "SELECT " + clientColumns + " FROM " + clientFrom
 
 func scanClient(sc interface{ Scan(...any) error }) (*Client, error) {
 	var c Client
@@ -213,35 +213,28 @@ func scanClient(sc interface{ Scan(...any) error }) (*Client, error) {
 	return &c, nil
 }
 
-// GetClients — todos los clientes de la organización.
-func GetClients(orgID string) ([]Client, error) {
-	rows, err := db.DB.Query(clientSelect+` WHERE organization_id = ? AND deleted_at IS NULL ORDER BY name`, orgID)
+func GetClients(orgID string, opts ListOptions) (Page[Client], error) {
+
+	out, err := readPage(opts, listSource{
+		columns: clientColumns, from: clientFrom,
+		where:       "organization_id = ? AND deleted_at IS NULL",
+		search:      likeColumns("CAST(id AS CHAR)", "name", "phone1", "email"),
+		sorts:       map[string]string{"id": "id", "name": "name", "type": "customer_type = 'distributor'", "email": "email"},
+		defaultSort: "name", id: "id", active: "active",
+	}, scanClient, orgID)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
-	defer rows.Close()
-	out := []Client{}
-	for rows.Next() {
-		c, err := scanClient(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, *c)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	rows.Close()
-	ids := make([]string, len(out))
-	for i := range out {
-		ids[i] = out[i].ID
+	ids := make([]string, len(out.Items))
+	for i := range out.Items {
+		ids[i] = out.Items[i].ID
 	}
 	phones, err := loadPhones(ownerCustomer, ids)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
-	for i := range out {
-		out[i].Phones = phones[out[i].ID]
+	for i := range out.Items {
+		out.Items[i].Phones = phones[out.Items[i].ID]
 	}
 	return out, nil
 }
@@ -378,7 +371,9 @@ func (r *SupplierRequest) validate() error {
 	return nil
 }
 
-const supplierSelect = `SELECT id, name, phone1, phone2, email, active FROM suppliers`
+const supplierColumns = `id, name, phone1, phone2, email, active`
+const supplierFrom = `suppliers`
+const supplierSelect = "SELECT " + supplierColumns + " FROM " + supplierFrom
 
 func scanSupplier(sc interface{ Scan(...any) error }) (*Supplier, error) {
 	var s Supplier
@@ -390,35 +385,28 @@ func scanSupplier(sc interface{ Scan(...any) error }) (*Supplier, error) {
 	return &s, nil
 }
 
-// GetSuppliers — todos los proveedores de la organización.
-func GetSuppliers(orgID string) ([]Supplier, error) {
-	rows, err := db.DB.Query(supplierSelect+` WHERE organization_id = ? AND deleted_at IS NULL ORDER BY name`, orgID)
+func GetSuppliers(orgID string, opts ListOptions) (Page[Supplier], error) {
+
+	out, err := readPage(opts, listSource{
+		columns: supplierColumns, from: supplierFrom,
+		where:       "organization_id = ? AND deleted_at IS NULL",
+		search:      likeColumns("CAST(id AS CHAR)", "name", "email", "phone1"),
+		sorts:       map[string]string{"id": "id", "name": "name", "email": "email"},
+		defaultSort: "name", id: "id", active: "active",
+	}, scanSupplier, orgID)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
-	defer rows.Close()
-	out := []Supplier{}
-	for rows.Next() {
-		s, err := scanSupplier(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, *s)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	rows.Close()
-	ids := make([]string, len(out))
-	for i := range out {
-		ids[i] = out[i].ID
+	ids := make([]string, len(out.Items))
+	for i := range out.Items {
+		ids[i] = out.Items[i].ID
 	}
 	phones, err := loadPhones(ownerSupplier, ids)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
-	for i := range out {
-		out[i].Phones = phones[out[i].ID]
+	for i := range out.Items {
+		out.Items[i].Phones = phones[out.Items[i].ID]
 	}
 	return out, nil
 }

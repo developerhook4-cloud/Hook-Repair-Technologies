@@ -5,16 +5,14 @@
   const { ui } = Hook;
   const esc = ui.esc;
   const endpoint = Hook.org('services');
-  let categories = [];
-  let brands = [];
-  let models = [];
 
   const deviceName = (s) => `${s.brandName || ''} ${s.modelName || ''}`.trim() || 'General';
 
   const state = ui.listState({
+    endpoint,
     perPage: 5,
-    search: (s, t) => ui.norm(s.name).includes(t) || ui.norm(s.categoryName).includes(t) || ui.norm(deviceName(s)).includes(t),
-    sortValue: (s, k) => (k === 'deviceName' ? deviceName(s) : k === 'price' ? s.retailPrice : s[k]),
+    error: 'No se pudieron cargar los servicios.',
+    params: () => ({ active: true }),
     render,
   });
 
@@ -39,24 +37,22 @@
     ui.pagination(document.getElementById('pager'), { page: state.page, total: state.totalPages, onChange: (p) => state.goTo(p), layout: 'center' });
   }
 
-  async function load() {
+  const load = () => state.refresh();
+
+  async function openModal(service) {
     try {
-      const [services, cats, brs, mds] = await Promise.all([
-        Hook.get(endpoint),
-        Hook.get(Hook.org('categories')),
-        Hook.get(Hook.org('brands')),
-        Hook.get(Hook.org('models')),
+      const [categories, brands, models] = await Promise.all([
+        Hook.activeCatalog(Hook.org('categories')),
+        Hook.activeCatalog(Hook.org('brands')),
+        Hook.activeCatalog(Hook.org('models')),
       ]);
-      categories = cats.filter((c) => c.active);
-      brands = brs.filter((b) => b.active);
-      models = mds.filter((m) => m.active);
-      state.set(services.filter((s) => s.active));
+      showModal(service, categories, brands, models);
     } catch (err) {
-      ui.error(err, 'No se pudieron cargar los servicios.');
+      ui.error(err, 'No se pudieron cargar las opciones.');
     }
   }
 
-  function openModal(service) {
+  function showModal(service, categories, brands, models) {
     const editing = !!service;
     const cur = {
       categoryId: editing ? service.categoryId : null,
@@ -165,8 +161,7 @@
       name: service.name,
       onConfirm: async () => {
         await Hook.del(`${endpoint}/${service.id}`);
-        state.rows = state.rows.filter((r) => r.id !== service.id);
-        state.refresh();
+        await load();
         ui.toast('Cambios guardados');
       },
     });

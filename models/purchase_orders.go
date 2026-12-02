@@ -167,12 +167,12 @@ func (r *PurchaseOrderRequest) validate() error {
 	return nil
 }
 
-const poSelect = `
-	SELECT po.id, po.supplier_id, COALESCE(s.name, ''), po.created_by, COALESCE(u.name, ''),
-	       po.created_at, po.status, po.payment_status, po.total
-	FROM purchase_orders po
+const poColumns = `po.id, po.supplier_id, COALESCE(s.name, ''), po.created_by, COALESCE(u.name, ''),
+	       po.created_at, po.status, po.payment_status, po.total`
+const poFrom = `purchase_orders po
 	LEFT JOIN suppliers s ON s.id = po.supplier_id
 	LEFT JOIN users u ON u.id = po.created_by`
+const poSelect = "SELECT " + poColumns + " FROM " + poFrom
 
 func scanPurchaseOrder(sc interface{ Scan(...any) error }) (*PurchaseOrder, error) {
 	var o PurchaseOrder
@@ -220,30 +220,19 @@ func fillPurchaseOrderLines(list []*PurchaseOrder) error {
 	return rows.Err()
 }
 
-// GetPurchaseOrders — órdenes de la organización, de la más nueva a la más vieja.
-func GetPurchaseOrders(orgID string) ([]PurchaseOrder, error) {
-	rows, err := db.DB.Query(poSelect+` WHERE po.organization_id = ? ORDER BY po.created_at DESC, po.id DESC`, orgID)
+func GetPurchaseOrders(orgID string, opts ListOptions) (Page[PurchaseOrder], error) {
+
+	out, err := readPage(opts, listSource{
+		columns: poColumns, from: poFrom,
+		where:       "po.organization_id = ?",
+		search:      likeColumns("CAST(po.id AS CHAR)", "s.name", "u.name"),
+		sorts:       map[string]string{"id": "po.id", "date": "po.created_at", "supplierName": "COALESCE(s.name, '')", "user": "COALESCE(u.name, '')", "paymentStatus": "po.payment_status", "total": "po.total", "status": "po.status"},
+		defaultSort: "-date", id: "po.id", active: "",
+	}, scanPurchaseOrder, orgID)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
-	ptrs := []*PurchaseOrder{}
-	for rows.Next() {
-		o, err := scanPurchaseOrder(rows)
-		if err != nil {
-			rows.Close()
-			return nil, err
-		}
-		ptrs = append(ptrs, o)
-	}
-	rows.Close()
-	if err := fillPurchaseOrderLines(ptrs); err != nil {
-		return nil, err
-	}
-	out := make([]PurchaseOrder, len(ptrs))
-	for i, o := range ptrs {
-		out[i] = *o
-	}
-	return out, nil
+	return out, fillPurchaseOrderLines(itemPointers(out.Items))
 }
 
 // GetPurchaseOrder por id.
@@ -377,10 +366,10 @@ func (r *GoodsReceiptRequest) validate() error {
 	return nil
 }
 
-const grSelect = `
-	SELECT gr.id, gr.purchase_order_id, gr.received_by, gr.created_at, gr.notes, COALESCE(po.status, '')
-	FROM goods_receipts gr
+const grColumns = `gr.id, gr.purchase_order_id, gr.received_by, gr.created_at, gr.notes, COALESCE(po.status, '')`
+const grFrom = `goods_receipts gr
 	LEFT JOIN purchase_orders po ON po.id = gr.purchase_order_id`
+const grSelect = "SELECT " + grColumns + " FROM " + grFrom
 
 func scanGoodsReceipt(sc interface{ Scan(...any) error }) (*GoodsReceipt, error) {
 	var g GoodsReceipt
@@ -426,36 +415,24 @@ func fillGoodsReceiptLines(list []*GoodsReceipt) error {
 	return rows.Err()
 }
 
-// GetGoodsReceipts — recepciones de la organización (opcionalmente de una orden).
-func GetGoodsReceipts(orgID, purchaseOrderID string) ([]GoodsReceipt, error) {
-	q := grSelect + ` WHERE gr.organization_id = ?`
+func GetGoodsReceipts(orgID, purchaseOrderID string, opts ListOptions) (Page[GoodsReceipt], error) {
+	where := "gr.organization_id = ?"
 	args := []any{orgID}
 	if purchaseOrderID != "" {
-		q += ` AND gr.purchase_order_id = ?`
+		where += " AND gr.purchase_order_id = ?"
 		args = append(args, purchaseOrderID)
 	}
-	rows, err := db.DB.Query(q+` ORDER BY gr.created_at DESC, gr.id DESC`, args...)
+	out, err := readPage(opts, listSource{
+		columns: grColumns, from: grFrom,
+		where:       where,
+		search:      likeColumns("CAST(gr.id AS CHAR)", "CAST(gr.purchase_order_id AS CHAR)", "gr.notes", "po.status"),
+		sorts:       map[string]string{"id": "gr.id", "date": "gr.created_at", "purchaseOrderId": "gr.purchase_order_id", "status": "po.status"},
+		defaultSort: "-date", id: "gr.id", active: "",
+	}, scanGoodsReceipt, args...)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
-	ptrs := []*GoodsReceipt{}
-	for rows.Next() {
-		g, err := scanGoodsReceipt(rows)
-		if err != nil {
-			rows.Close()
-			return nil, err
-		}
-		ptrs = append(ptrs, g)
-	}
-	rows.Close()
-	if err := fillGoodsReceiptLines(ptrs); err != nil {
-		return nil, err
-	}
-	out := make([]GoodsReceipt, len(ptrs))
-	for i, g := range ptrs {
-		out[i] = *g
-	}
-	return out, nil
+	return out, fillGoodsReceiptLines(itemPointers(out.Items))
 }
 
 // GetGoodsReceipt por id.

@@ -10,10 +10,8 @@ go run .
 # http://localhost:8080  →  admin@hookrepair.com / SEED_ADMIN_PASSWORD
 ```
 
-Al arrancar, `db.EnsureSchema()` crea las tablas que falten (`CREATE TABLE IF NOT
-EXISTS`), así que en una base vacía deja todo listo y en una con datos no toca
-nada. El esquema completo está en `db/schema.sql`; también lo puedes pegar en la
-pestaña **Query** de MySQL en Railway.
+Al arrancar, `db.EnsureSchema()` crea las tablas que falten y aplica las migraciones
+pendientes. El esquema completo está en `db/schema.sql`.
 
 ## Pruebas
 
@@ -33,6 +31,27 @@ HOOK_TEST_MYSQL='root:root@tcp(127.0.0.1:33306)/' go test ./... -count=1
 Las de integración tardan ~80 s. CI (GitHub Actions, `.github/workflows/ci.yml`)
 corre lo mismo en cada pull request y en cada push a `main`: `gofmt`, `go vet`,
 `go build` y `go test` contra un MySQL 8.4.
+
+Para medir los listados por HTTP local con 20 000 productos y 100 000 movimientos,
+ejecuta `TestPaginationScale` con la misma configuración de MySQL.
+
+```bash
+HOOK_TEST_MYSQL='root:root@tcp(127.0.0.1:33306)/' HOOK_TEST_PAGINATION_SCALE=1 go test . -run '^TestPaginationScale$' -count=1 -v
+```
+
+## Listados de la API
+
+Los listados de inventario, configuración y organizaciones devuelven `{items, total}`.
+`total` cuenta las filas que coinciden con los filtros antes de paginar. `page`
+empieza en 1. `pageSize` vale 50 por defecto y se limita a 200. Usa `q` para
+buscar, `sort=name` para ordenar en ascendente o `sort=-name` para descendente.
+Los campos de orden dependen del listado. En los recursos con estado activo,
+`active=true` y `active=false` filtran el listado en el servidor.
+
+`/api/:orgId/products/options` admite la misma paginación y devuelve `id`, `name`
+e `isSerialized` para los selectores. Los IMEI de un producto se consultan en
+`/api/:orgId/products/:id`. `/api/:orgId/inventory/movements` acepta `productId`
+y `/api/:orgId/goods-receipts` acepta `purchaseOrderId`.
 
 ## Railway
 
