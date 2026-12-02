@@ -201,6 +201,8 @@ func TestValidaciones_OrdenCancelada(t *testing.T) {
 	}
 
 	po := newPO()
+	r := a.do(s.Admin, "PATCH", s.path("/purchase-orders/"+po), map[string]any{"status": "Canceled", "paymentStatus": "Paid"})
+	expect(t, "cancelar y cambiar el pago en la misma petición", r, http.StatusBadRequest)
 	expect(t, "Pending a Waiting", patch(po, "Waiting"), http.StatusOK)
 	expect(t, "Waiting a Canceled", patch(po, "Canceled"), http.StatusOK)
 	for _, to := range []string{"Pending", "Waiting", "InProgress"} {
@@ -210,13 +212,19 @@ func TestValidaciones_OrdenCancelada(t *testing.T) {
 			t.Errorf("el mensaje debería decir que está cancelada: %s", r)
 		}
 	}
-	// El pago sí se puede registrar aunque la orden esté cancelada: no es un cambio de estado.
-	expect(t, "pago de orden cancelada", a.do(s.Admin, "PATCH", s.path("/purchase-orders/"+po), map[string]any{"paymentStatus": "Paid"}), http.StatusOK)
+	r = a.do(s.Admin, "PATCH", s.path("/purchase-orders/"+po), map[string]any{"paymentStatus": "Paid"})
+	expect(t, "cambiar el pago de una orden cancelada", r, http.StatusBadRequest)
+	if !strings.Contains(r.String(), "pago de una orden cancelada") {
+		t.Errorf("el mensaje debería explicar el bloqueo del pago: %s", r)
+	}
+	if order := s.getPurchaseOrder(t, po); order.Status != models.POCanceled || order.PaymentStatus != models.PaymentUnpaid {
+		t.Errorf("la orden cancelada debe conservar su pago: %+v", order)
+	}
 
 	// Recibida también es final.
 	po = newPO()
 	expect(t, "recibir la orden", a.do(s.Admin, "POST", s.path("/goods-receipts"), map[string]any{"purchaseOrderId": po}), http.StatusCreated)
-	r := patch(po, "Pending")
+	r = patch(po, "Pending")
 	expect(t, "Received a Pending", r, http.StatusBadRequest)
 	if !strings.Contains(r.String(), "recibida") {
 		t.Errorf("el mensaje debería decir que está recibida: %s", r)

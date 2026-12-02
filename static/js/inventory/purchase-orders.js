@@ -265,7 +265,9 @@
 
   // ── Detalle (formato de recibo) ─────────────────────────────────────
   function openDetails(order) {
-    const receivable = canEdit && RECEIVABLE.includes(ui.norm(order.status));
+    const status = ui.norm(order.status);
+    const receivable = canEdit && RECEIVABLE.includes(status);
+    const canEditStatus = canEdit && !['canceled', 'cancelled'].includes(status);
     const lines = order.lines || [];
     const m = ui.modal(
       `
@@ -287,7 +289,7 @@
             ${statusPill(order.status)}
           </div>
           ${
-            canEdit
+            canEditStatus
               ? `<div class="receipt__status">
                    ${ui.ddField({ label: 'Estado del pago', id: 'ddEditPay' })}
                    ${ui.ddField({ label: 'Estado de la orden', id: 'ddEditStatus' })}
@@ -335,13 +337,24 @@
     const saveStatus = m.el.querySelector('[data-save-status]');
     if (saveStatus) {
       const edit = { status: order.status, paymentStatus: order.paymentStatus };
-      const locked = ['received', 'receivedpartially', 'inrma'].includes(ui.norm(order.status));
+      const locked = ['received', 'receivedpartially', 'inrma'].includes(status);
       const syncStatus = () => (saveStatus.disabled = edit.status === order.status && edit.paymentStatus === order.paymentStatus);
-      ui.dropdown(m.el.querySelector('#ddEditPay'), { items: PAYMENT_ITEMS, value: edit.paymentStatus, onChange: (v) => ((edit.paymentStatus = v), syncStatus()) });
+      const ddEditPay = ui.dropdown(m.el.querySelector('#ddEditPay'), {
+        items: PAYMENT_ITEMS, value: edit.paymentStatus, onChange: (v) => ((edit.paymentStatus = v), syncStatus()),
+      });
       const ddEditStatus = ui.dropdown(m.el.querySelector('#ddEditStatus'), {
         items: locked ? [{ value: order.status, label: statusOf(order.status)[0] }] : MANUAL_STATUS_ITEMS,
         value: edit.status,
-        onChange: (v) => ((edit.status = v), syncStatus()),
+        onChange: (v) => {
+          edit.status = v;
+          const canceling = v === 'Canceled';
+          if (canceling) {
+            edit.paymentStatus = order.paymentStatus;
+            ddEditPay.setValue(edit.paymentStatus);
+          }
+          ddEditPay.setDisabled(canceling);
+          syncStatus();
+        },
       });
       ddEditStatus.setDisabled(locked);
       saveStatus.addEventListener('click', () =>

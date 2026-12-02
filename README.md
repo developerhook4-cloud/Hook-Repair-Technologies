@@ -114,3 +114,17 @@ todas sus cookies ya emitidas (`users.session_version`). Las peticiones POST/PUT
 a `/api/*` y `POST /logout` deben traer `Origin` (o `Referer`) del mismo host; si no, 403.
 `GET /logout` ya no cierra sesión: salir es `POST /logout` o `POST /api/auth/logout`.
 En producción (Railway o `APP_ENV=production`) la cookie es siempre `Secure` y se envía HSTS.
+
+### Recepción de órdenes de compra
+
+En `POST /api/{orgId}/goods-receipts`, omitir `lines` o enviar `lines: null`
+recibe todo lo pendiente si ya no quedan piezas serializadas por recibir.
+Con un arreglo `lines`, los renglones omitidos reciben cero. Cada renglón
+incluido lleva su `purchaseOrderLineId`. Omitir su `receivedQuantity` o enviar
+`null` toma el pendiente de ese renglón. Las piezas serializadas requieren un
+IMEI en `serials` por unidad recibida. Una recepción de cero unidades devuelve `400`.
+
+Eliminar un producto o proveedor asociado a una orden abierta devuelve `409`.
+Para esta regla, una orden se cierra al quedar Recibida o Cancelada. Recibir una
+orden con un producto eliminado devuelve `409`. Una orden cancelada conserva
+su estado de pago, incluso al solicitar la cancelación y un cambio de pago juntos.
