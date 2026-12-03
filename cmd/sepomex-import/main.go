@@ -9,6 +9,8 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"log"
 	"os"
 	"time"
@@ -17,12 +19,19 @@ import (
 )
 
 func main() {
-	if len(os.Args) != 2 {
-		log.Fatal("uso: go run ./cmd/sepomex-import <sepomex.tsv.gz>")
-	}
-	f, err := os.Open(os.Args[1])
-	if err != nil {
+	if err := run(os.Args[1:]); err != nil {
 		log.Fatal(err)
+	}
+}
+
+// run hace la importación; args son los argumentos sin el nombre del programa.
+func run(args []string) error {
+	if len(args) != 1 {
+		return errors.New("uso: go run ./cmd/sepomex-import <sepomex.tsv.gz>")
+	}
+	f, err := os.Open(args[0])
+	if err != nil {
+		return err
 	}
 	defer f.Close()
 
@@ -33,11 +42,12 @@ func main() {
 	start := time.Now()
 	n, err := db.LoadPostalFile(f)
 	if err != nil {
-		log.Fatalf("no se pudo cargar el catálogo: %v", err)
+		return fmt.Errorf("no se pudo cargar el catálogo: %w", err)
 	}
 	if n == 0 {
 		log.Print("postal_codes ya tenía datos; no se cargó nada.")
-		return
+		return nil
 	}
 	log.Printf("Catálogo cargado: %d filas en %s.", n, time.Since(start).Round(time.Millisecond))
+	return nil
 }

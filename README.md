@@ -28,7 +28,7 @@ docker run -d --name hr-mysql -e MYSQL_ROOT_PASSWORD=root -p 33306:3306 mysql:8.
 HOOK_TEST_MYSQL='root:root@tcp(127.0.0.1:33306)/' go test ./... -count=1
 ```
 
-Las de integración tardan ~80 s. CI (GitHub Actions, `.github/workflows/ci.yml`)
+Las de integración tardan ~3-4 min. CI (GitHub Actions, `.github/workflows/ci.yml`)
 corre lo mismo en cada pull request y en cada push a `main`: `gofmt`, `go vet`,
 `go build` y `go test` contra un MySQL 8.4.
 
@@ -39,6 +39,21 @@ CI también las corre.
 ```bash
 node --test tests/js/*.test.js
 ```
+
+### Cobertura
+
+Las pruebas de integración viven en el paquete raíz y ejercitan `handlers`, `models`
+y `db`, así que `go test -cover` por paquete engaña: hay que medir con `-coverpkg`.
+
+```bash
+HOOK_TEST_MYSQL='root:root@tcp(127.0.0.1:33306)/' go test ./... -count=1 -coverpkg=./... -coverprofile=cover.out
+go tool cover -func=cover.out | tail -1      # total
+go tool cover -html=cover.out                # detalle por línea
+```
+
+CI hace lo mismo, publica el total en el resumen del job y falla si baja de
+`COVERAGE_MIN` (en `.github/workflows/ci.yml`). Cuando la cobertura suba, sube el
+umbral. `cover.out` está en `.gitignore`.
 
 ### Caché y límites HTTP
 
