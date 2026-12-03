@@ -1,12 +1,19 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"html/template"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
+	"time"
 
+	"github.com/gin-contrib/gzip"
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
 
@@ -19,8 +26,28 @@ import (
 // ⚠️ Ajusta "hook-repair" en los imports de arriba si cambias el nombre del
 // módulo en go.mod (primera línea: "module xxxxx").
 
+// buildID versiona los assets (?v=) para que el navegador los cachee sin
+// quedarse con una versión vieja tras un despliegue: el SHA del commit en
+// Railway, BUILD_ID si se define, o la hora de arranque.
+var buildID = computeBuildID()
+
+func computeBuildID() string {
+	if sha := os.Getenv("RAILWAY_GIT_COMMIT_SHA"); sha != "" {
+		if len(sha) > 8 {
+			sha = sha[:8]
+		}
+		return sha
+	}
+	if id := os.Getenv("BUILD_ID"); id != "" {
+		return id
+	}
+	return fmt.Sprintf("%d", time.Now().Unix())
+}
+
 func loadTemplates() *template.Template {
 	funcs := template.FuncMap{
+		// asset agrega la versión del build: {{asset "/static/js/core/ui.js"}}
+		"asset":     func(path string) string { return path + "?v=" + buildID },
 		"lower":     strings.ToLower,
 		"hasPrefix": strings.HasPrefix,
 		// initials: "Super Admin" → "SA" (avatar de la barra de usuario)
@@ -89,8 +116,32 @@ func main() {
 	if port == "" {
 		port = "8080"
 	}
+	// Tiempos máximos contra conexiones lentas (slowloris) y colgadas.
+	srv := &http.Server{
+		Addr:              ":" + port,
+		Handler:           router,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+
+	// Apagado ordenado: Railway manda SIGTERM al desplegar; se termina lo que
+	// está en curso antes de cerrar la base.
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
+	go func() {
+		<-stop
+		log.Println("Apagando el servidor...")
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(ctx); err != nil {
+			log.Printf("Error al apagar: %v", err)
+		}
+	}()
+
 	log.Printf("Hook Repair escuchando en :%s", port)
-	if err := router.Run(":" + port); err != nil {
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
 }
@@ -102,20 +153,24 @@ func setupRouter() *gin.Engine {
 		gin.SetMode(gin.ReleaseMode)
 	}
 	router := gin.New()
-	router.Use(gin.Logger(), gin.Recovery())
+	router.Use(gin.Logger(), gin.Recovery(), h.BodyLimit(h.MaxBodyBytes))
 	// Railway (y cualquier proxy) termina el HTTPS y reenvía la IP original.
 	_ = router.SetTrustedProxies(h.TrustedProxies)
 	// SameOrigin (anti-CSRF) va antes de LoadUser: rechaza sin tocar la base.
 	router.Use(h.ProxyDebug(), h.SecurityHeaders(), h.SameOrigin())
 
 	router.SetHTMLTemplate(loadTemplates())
-	router.Static("/static", "./static")
+	// gzip solo para /static y /api; los formatos ya comprimidos se excluyen.
+	compress := gzip.Gzip(gzip.DefaultCompression,
+		gzip.WithExcludedExtensions([]string{".woff", ".woff2", ".png", ".jpg", ".jpeg", ".webp", ".ico"}))
+	router.Group("/static", h.StaticCache(), compress).Static("/", "./static")
 	router.StaticFile("/favicon.ico", "./static/img/favicon.ico")
 
 	router.GET("/health", func(c *gin.Context) { c.String(http.StatusOK, "ok") })
 
 	// Solo las páginas y la API necesitan cargar al usuario.
-	sessionRoutes := router.Group("/", h.LoadUser())
+	// Sus respuestas (páginas HTML y API) llevan datos de la sesión: no-store.
+	sessionRoutes := router.Group("/", h.NoStore(), h.LoadUser())
 
 	// ── Páginas ────────────────────────────────────────────────────────
 	sessionRoutes.GET("/", h.Home)
@@ -171,13 +226,13 @@ func setupRouter() *gin.Engine {
 	}
 
 	// ── API de autenticación ───────────────────────────────────────────
-	authAPI := sessionRoutes.Group("/api/auth")
+	authAPI := sessionRoutes.Group("/api/auth", compress)
 	authAPI.POST("/login", h.Login)
 	authAPI.POST("/logout", h.Logout)
 	authAPI.GET("/me", h.Me)
 	authAPI.POST("/refresh-token", h.Me) // compatibilidad con el frontend anterior
 
-	api := sessionRoutes.Group("/api", h.RequireAPIAuth())
+	api := sessionRoutes.Group("/api", compress, h.RequireAPIAuth())
 
 	// Catálogo de códigos postales (KAN-102): global, solo pide sesión.
 	api.GET("/postal-codes/:cp", h.GetPostalCode)
@@ -260,6 +315,11 @@ func setupRouter() *gin.Engine {
 	router.NoRoute(func(c *gin.Context) {
 		if strings.HasPrefix(c.Request.URL.Path, "/api/") {
 			c.JSON(http.StatusNotFound, gin.H{"title": "Not found", "status": 404, "detail": "La ruta no existe."})
+			return
+		}
+		// Un archivo estático que no existe es un 404, no una redirección al inicio.
+		if strings.HasPrefix(c.Request.URL.Path, "/static/") {
+			c.String(http.StatusNotFound, "404 not found")
 			return
 		}
 		c.Redirect(http.StatusFound, "/")

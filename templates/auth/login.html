@@ -4,17 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Iniciar sesión · Hook Repair</title>
-  <link rel="icon" type="image/x-icon" href="/static/img/favicon.ico">
+  <link rel="icon" type="image/x-icon" href="{{asset "/static/img/favicon.ico"}}">
   <link rel="preload" href="/static/fonts/Mulish-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/static/css/base.css">
-  <link rel="stylesheet" href="/static/css/auth/login.css">
+  <link rel="stylesheet" href="{{asset "/static/css/base.css"}}">
+  <link rel="stylesheet" href="{{asset "/static/css/auth/login.css"}}">
 </head>
 <body class="login-body">
 
 <div class="login-wrap">
   <div class="login-card">
     <div class="login-brand">
-      <img src="/static/img/LOGO_RN.svg" alt="Hook Technologies">
+      <img src="{{asset "/static/img/LOGO_RN.svg"}}" alt="Hook Technologies">
     </div>
     <div class="login-eyebrow">Panel de administración</div>
     <h1 class="login-title">Bienvenido de vuelta</h1>
@@ -52,8 +52,8 @@
   <p class="login-foot">© 2026 Hook Technologies</p>
 </div>
 
-<script src="/static/js/core/api.js"></script>
-<script src="/static/js/auth/login.js"></script>
+<script src="{{asset "/static/js/core/api.js"}}"></script>
+<script src="{{asset "/static/js/auth/login.js"}}"></script>
 </body>
 </html>
 {{end}}

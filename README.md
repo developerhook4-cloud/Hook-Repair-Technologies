@@ -32,6 +32,28 @@ Las de integración tardan ~80 s. CI (GitHub Actions, `.github/workflows/ci.yml`
 corre lo mismo en cada pull request y en cada push a `main`: `gofmt`, `go vet`,
 `go build` y `go test` contra un MySQL 8.4.
 
+Las pruebas de JS del front (`tests/js/`, fuera de `static/` para que no se sirvan
+al público) usan `node:test`, sin dependencias; requieren Node 20 o más nuevo.
+CI también las corre.
+
+```bash
+node --test tests/js/*.test.js
+```
+
+### Caché y límites HTTP
+
+- Páginas HTML y `/api` responden `Cache-Control: no-store`.
+- Las plantillas piden los archivos de `/static` con `?v=<build>` (helper
+  `{{asset "/static/..."}}`); el build es `RAILWAY_GIT_COMMIT_SHA` (8 primeros
+  caracteres), `BUILD_ID` o la hora de arranque. Con `?v=` el archivo se sirve
+  `public, max-age=31536000, immutable`; sin versión, `max-age=3600`.
+- `/static` y `/api` se comprimen con gzip si el cliente lo acepta (fuentes e
+  imágenes ya comprimidas se excluyen).
+- El cuerpo de cualquier petición se limita a 1 MiB (413 si lo supera).
+- El servidor usa timeouts (lectura de encabezados 5 s, lectura 15 s, escritura
+  30 s, inactividad 120 s) y se apaga ordenadamente con SIGINT/SIGTERM.
+- Un archivo de `/static` que no existe responde 404 (no redirige a `/`).
+
 Para medir los listados por HTTP local con 20 000 productos y 100 000 movimientos,
 ejecuta `TestPaginationScale` con la misma configuración de MySQL.
 

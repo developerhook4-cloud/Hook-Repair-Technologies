@@ -41,6 +41,14 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      # Pruebas de JS del front (node:test, sin dependencias); viven en tests/js/.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: pruebas JS
+        run: node --test tests/js/*.test.js
+
       - name: gofmt
         run: |
           unformatted="$(gofmt -l .)"
