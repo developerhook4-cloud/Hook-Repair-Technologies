@@ -239,7 +239,7 @@
           { name: 'phone1', label: 'Teléfono', placeholder: '662 481 9204', required: true, phone: true },
           { name: 'email', label: 'Email', type: 'email', placeholder: 'ejemplo@proveedor.com', required: true },
         ],
-        validate: (v) => (!ui.isPhone(v.phone1) ? 'El teléfono solo puede tener números (máximo 15 dígitos).' : !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email) ? 'El email no es válido.' : ''),
+        validate: (v) => (!ui.isPhone(v.phone1) ? 'El teléfono debe tener exactamente 10 dígitos.' : !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email) ? 'El email no es válido.' : ''),
         save: async (v) => ({ id: (await Hook.post(Hook.org('suppliers'), v)).id, name: v.name, active: true }),
         onCreated: (rec) => {
           suppliers.push(rec);

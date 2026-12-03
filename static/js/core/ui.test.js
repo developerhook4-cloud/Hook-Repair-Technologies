@@ -9,6 +9,7 @@ const context = {
   window: {},
   setTimeout,
   clearTimeout,
+  URL,
   document: {
     addEventListener: () => {},
   },
@@ -88,4 +89,32 @@ test('valida nombres de personas con letras Unicode', () => {
   assert.equal(validate("Anne O'Neil"), true);
   assert.equal(validate('Ana-María'), true);
   assert.equal(validate('Ana 123'), false);
+});
+
+test('rechaza nombres de personas con marcado HTML', () => {
+  const validate = ui.rules.personName[0];
+
+  assert.equal(validate('<b>Ana</b>'), false);
+  assert.equal(validate('Ana <script>'), false);
+  assert.equal(validate('Ana@'), false);
+});
+
+test('el teléfono acepta 10 dígitos o +52 y rechaza 9 u 11', () => {
+  assert.equal(ui.isPhone('6621234567'), true);
+  assert.equal(ui.isPhone('(662) 123-4567'), true);
+  assert.equal(ui.isPhone('+52 662 123 4567'), true);
+  assert.equal(ui.isPhone('526621234567'), true);
+  assert.equal(ui.isPhone(''), true);
+  assert.equal(ui.isPhone('662123456'), false);
+  assert.equal(ui.isPhone('66212345678'), false);
+  assert.equal(ui.isPhone('+1 662 123 4567'), false);
+  assert.equal(ui.isPhone('662abc4567'), false);
+});
+
+test('la página web acepta solo URL http o https con host', () => {
+  assert.equal(ui.isHttpUrl(''), true);
+  assert.equal(ui.isHttpUrl('https://www.ejemplo.com/ruta'), true);
+  assert.equal(ui.isHttpUrl('ejemplo.com'), false);
+  assert.equal(ui.isHttpUrl('javascript:alert(1)'), false);
+  assert.equal(ui.isHttpUrl('ftp://ejemplo.com'), false);
 });

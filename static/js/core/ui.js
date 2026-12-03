@@ -749,14 +749,30 @@
   // ── Teléfonos, contraseñas y RFC (mismas reglas que el servidor) ──
 
   /**
-   * Teléfono válido: solo números (+ solo al inicio, espacios, guiones, paréntesis) y máx.
-   * 15 dígitos. El servidor lo guarda solo con dígitos (y el + inicial).
+   * Teléfono válido: exactamente 10 dígitos (+ solo al inicio, espacios, guiones,
+   * paréntesis). Acepta el prefijo +52 / 52 (12 dígitos). El servidor lo guarda
+   * con los 10 dígitos.
    */
+  ui.phoneDigits = (v) => {
+    const d = String(v || '').replace(/\D/g, '');
+    return d.length === 12 && d.startsWith('52') ? d.slice(2) : d;
+  };
   ui.isPhone = (v) => {
     const t = String(v || '').trim();
     if (!t) return true;
-    const digits = t.replace(/\D/g, '').length;
-    return /^\+?[0-9\-\s().]+$/.test(t) && digits >= 1 && digits <= 15;
+    return /^\+?[0-9\-\s().]+$/.test(t) && ui.phoneDigits(t).length === 10;
+  };
+
+  /** URL http(s) con host (vacía vale: el campo es opcional). */
+  ui.isHttpUrl = (v) => {
+    const t = String(v || '').trim();
+    if (!t) return true;
+    try {
+      const u = new URL(t);
+      return (u.protocol === 'http:' || u.protocol === 'https:') && !!u.hostname;
+    } catch (e) {
+      return false;
+    }
   };
 
   /** Contraseña segura: 8+ caracteres, con al menos una letra y un número. */
@@ -778,7 +794,7 @@
   ui.phoneInputs = function (scope = document) {
     scope.querySelectorAll('input[data-phone]').forEach((input) => {
       input.setAttribute('inputmode', 'tel');
-      input.setAttribute('maxlength', '20');
+      input.setAttribute('maxlength', '16');
       input.addEventListener('input', () => {
         const clean = input.value.replace(/[^0-9+\-\s().]/g, '');
         if (clean !== input.value) input.value = clean;
@@ -800,7 +816,7 @@
   ui.phoneKindLabel = (kind) => (PHONE_KINDS.find((k) => k.value === kind) || PHONE_KINDS[0]).label;
 
   /** Solo dígitos (y el + inicial): igual que normalizePhone del servidor. */
-  const phoneDigits = (v) => String(v || '').trim().replace(/(?!^\+)[^0-9]/g, '');
+  const phoneDigits = (v) => ui.phoneDigits(v);
 
   /**
    * Teléfonos de un cliente, proveedor u organización: si el registro no trae
@@ -852,7 +868,7 @@
         if (required && !filled.length) return 'Agrega al menos un teléfono.';
         const seen = new Set();
         for (const r of filled) {
-          if (!ui.isPhone(r.number)) return 'Cada teléfono debe tener solo números (el + solo al inicio), máximo 15 dígitos.';
+          if (!ui.isPhone(r.number)) return 'Cada teléfono debe tener exactamente 10 dígitos (se acepta +52).';
           const d = phoneDigits(r.number);
           if (seen.has(d)) return `El teléfono ${r.number.trim()} está repetido.`;
           seen.add(d);
@@ -935,7 +951,8 @@
     personName: [(v) => !v || /^[\p{L}\p{M}\s'’-]+$/u.test(v),'Usa solo letras, espacios, apóstrofes o guiones.',],
     email: [(v) => !v || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v), 'El formato debe ser válido.'],
     pattern: (re) => [(v) => !v || re.test(v), 'El formato ingresado no es válido.'],
-    phone: [(v) => ui.isPhone(v), 'Solo números, máximo 15 dígitos.'],
+    url: [(v) => ui.isHttpUrl(v), 'Debe ser una URL http o https válida (ej. https://ejemplo.com).'],
+    phone: [(v) => ui.isPhone(v), 'Debe tener exactamente 10 dígitos.'],
     password: [(v) => !v || !ui.passwordError(v), 'Mínimo 8 caracteres, con al menos una letra y un número.'],
   };
 
