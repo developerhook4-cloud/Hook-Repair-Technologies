@@ -40,6 +40,21 @@ CI también las corre.
 node --test tests/js/*.test.js
 ```
 
+### Cobertura
+
+Las pruebas de integración viven en el paquete raíz y ejercitan `handlers`, `models`
+y `db`, así que `go test -cover` por paquete engaña: hay que medir con `-coverpkg`.
+
+```bash
+HOOK_TEST_MYSQL='root:root@tcp(127.0.0.1:33306)/' go test ./... -count=1 -coverpkg=./... -coverprofile=cover.out
+go tool cover -func=cover.out | tail -1      # total
+go tool cover -html=cover.out                # detalle por línea
+```
+
+CI hace lo mismo, publica el total en el resumen del job y falla si baja de
+`COVERAGE_MIN` (en `.github/workflows/ci.yml`). Cuando la cobertura suba, sube el
+umbral. `cover.out` está en `.gitignore`.
+
 ### Caché y límites HTTP
 
 - Páginas HTML y `/api` responden `Cache-Control: no-store`.

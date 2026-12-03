@@ -68,7 +68,24 @@ jobs:
       - name: go test
         env:
           HOOK_TEST_MYSQL: root:root@tcp(127.0.0.1:3306)/
-        run: go test ./... -count=1 -timeout 10m
+        run: go test ./... -count=1 -timeout 10m -coverpkg=./... -coverprofile=cover.out
+
+      # Cobertura total (todos los paquetes, incluida la de las pruebas de integracion
+      # del paquete raiz). Falla si baja del umbral; subelo cuando la cobertura suba.
+      - name: cobertura
+        env:
+          COVERAGE_MIN: "85"
+        run: |
+          total="$(go tool cover -func=cover.out | awk '/^total:/ { sub("%", "", $NF); print $NF }')"
+          echo "Cobertura total: ${total}% (minimo ${COVERAGE_MIN}%)"
+          {
+            echo "### Cobertura de Go"
+            echo "Total: **${total}%** (minimo ${COVERAGE_MIN}%)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          awk -v got="$total" -v min="$COVERAGE_MIN" 'BEGIN { exit !(got + 0 >= min + 0) }' || {
+            echo "La cobertura (${total}%) bajo del minimo (${COVERAGE_MIN}%)."
+            exit 1
+          }
 
       # Informativo: no bloquea el CI si falla (red, base de vulnerabilidades, etc.).
       - name: govulncheck
