@@ -76,6 +76,26 @@ func TestCatalogRecordsCanBeReactivated(t *testing.T) {
 	}
 }
 
+func TestModelCannotBeReactivatedWithInactiveBrand(t *testing.T) {
+	s := newShop(t)
+	brand := s.create(t, "/brands", map[string]any{"name": "Marca " + unique()})
+	model := s.create(t, "/models", map[string]any{"name": "Modelo " + unique(), "brandId": brand})
+	setStatus := func(path string, active bool) resp {
+		return s.app.do(s.Admin, http.MethodPatch, s.path(path+"/status"), map[string]bool{"active": active})
+	}
+	expect(t, "desactivar modelo", setStatus("/models/"+model, false), http.StatusOK)
+	expect(t, "desactivar marca", setStatus("/brands/"+brand, false), http.StatusOK)
+
+	r := setStatus("/models/"+model, true)
+	expect(t, "reactivar modelo con marca inactiva", r, http.StatusConflict)
+	if !strings.Contains(r.String(), "Reactiva primero la marca") {
+		t.Errorf("el conflicto debería pedir reactivar la marca: %s", r)
+	}
+
+	expect(t, "reactivar marca", setStatus("/brands/"+brand, true), http.StatusOK)
+	expect(t, "reactivar modelo con marca activa", setStatus("/models/"+model, true), http.StatusOK)
+}
+
 func TestCRMContactIdentity(t *testing.T) {
 	s := newShop(t)
 	other := newShop(t)
