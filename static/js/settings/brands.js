@@ -7,8 +7,10 @@
   const endpoint = Hook.org('brands');
 
   const state = ui.listState({
+    endpoint,
     perPage: 5,
-    search: (r, t) => ui.norm(r.name).includes(t),
+    error: 'No se pudieron cargar las marcas.',
+    params: () => ({ active: true }),
     render,
   });
 
@@ -27,14 +29,7 @@
     ui.pagination(document.getElementById('pager'), { page: state.page, total: state.totalPages, onChange: (p) => state.goTo(p) });
   }
 
-  async function load() {
-    try {
-      const rows = await Hook.get(endpoint);
-      state.set(rows.filter((b) => b.active));
-    } catch (err) {
-      ui.error(err, 'No se pudieron cargar las marcas.');
-    }
-  }
+  const load = () => state.refresh();
 
   function openModal(brand) {
     const editing = !!brand;
@@ -82,8 +77,7 @@
       name: brand.name,
       onConfirm: async () => {
         await Hook.del(`${endpoint}/${brand.id}`);
-        state.rows = state.rows.filter((r) => r.id !== brand.id);
-        state.refresh();
+        await load();
         ui.toast('Cambios guardados');
       },
     });

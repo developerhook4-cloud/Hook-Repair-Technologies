@@ -42,32 +42,34 @@ func validCatalogName(name string) (string, error) {
 }
 
 // GetCategories — todas las de la organización.
-func GetCategories(orgID string) ([]Category, error) {
-	rows, err := db.DB.Query(`SELECT id, name, icon, active FROM categories WHERE organization_id = ? AND deleted_at IS NULL ORDER BY name`, orgID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Category{}
-	for rows.Next() {
-		var c Category
-		if err := rows.Scan(&c.ID, &c.Name, &c.Icon, &c.Active); err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
+const categoryColumns = `id, name, icon, active`
+const categoryFrom = `categories`
+const categorySelect = "SELECT " + categoryColumns + " FROM " + categoryFrom
+
+func scanCategory(row interface{ Scan(...any) error }) (*Category, error) {
+	var item Category
+	err := row.Scan(&item.ID, &item.Name, &item.Icon, &item.Active)
+	return &item, err
+}
+
+func GetCategories(orgID string, opts ListOptions) (Page[Category], error) {
+
+	return readPage(opts, listSource{
+		columns: categoryColumns, from: categoryFrom,
+		where:       "organization_id = ? AND deleted_at IS NULL",
+		search:      likeColumns("name"),
+		sorts:       map[string]string{"id": "id", "name": "name"},
+		defaultSort: "name", id: "id", active: "active",
+	}, scanCategory, orgID)
 }
 
 // GetCategory por id.
 func GetCategory(orgID, id string) (*Category, error) {
-	var c Category
-	err := db.DB.QueryRow(`SELECT id, name, icon, active FROM categories WHERE organization_id = ? AND id = ? AND deleted_at IS NULL`, orgID, id).
-		Scan(&c.ID, &c.Name, &c.Icon, &c.Active)
+	c, err := scanCategory(db.DB.QueryRow(categorySelect+` WHERE organization_id = ? AND id = ? AND deleted_at IS NULL`, orgID, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
-	return &c, err
+	return c, err
 }
 
 // CreateCategory crea una categoría.
@@ -130,32 +132,34 @@ type BrandRequest struct {
 }
 
 // GetBrands — todas las de la organización.
-func GetBrands(orgID string) ([]Brand, error) {
-	rows, err := db.DB.Query(`SELECT id, name, active FROM brands WHERE organization_id = ? AND deleted_at IS NULL ORDER BY name`, orgID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Brand{}
-	for rows.Next() {
-		var b Brand
-		if err := rows.Scan(&b.ID, &b.Name, &b.Active); err != nil {
-			return nil, err
-		}
-		out = append(out, b)
-	}
-	return out, rows.Err()
+const brandColumns = `id, name, active`
+const brandFrom = `brands`
+const brandSelect = "SELECT " + brandColumns + " FROM " + brandFrom
+
+func scanBrand(row interface{ Scan(...any) error }) (*Brand, error) {
+	var item Brand
+	err := row.Scan(&item.ID, &item.Name, &item.Active)
+	return &item, err
+}
+
+func GetBrands(orgID string, opts ListOptions) (Page[Brand], error) {
+
+	return readPage(opts, listSource{
+		columns: brandColumns, from: brandFrom,
+		where:       "organization_id = ? AND deleted_at IS NULL",
+		search:      likeColumns("name"),
+		sorts:       map[string]string{"id": "id", "name": "name"},
+		defaultSort: "name", id: "id", active: "active",
+	}, scanBrand, orgID)
 }
 
 // GetBrand por id.
 func GetBrand(orgID, id string) (*Brand, error) {
-	var b Brand
-	err := db.DB.QueryRow(`SELECT id, name, active FROM brands WHERE organization_id = ? AND id = ? AND deleted_at IS NULL`, orgID, id).
-		Scan(&b.ID, &b.Name, &b.Active)
+	b, err := scanBrand(db.DB.QueryRow(brandSelect+` WHERE organization_id = ? AND id = ? AND deleted_at IS NULL`, orgID, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
-	return &b, err
+	return b, err
 }
 
 // CreateBrand crea una marca.
@@ -210,36 +214,34 @@ type ModelRequest struct {
 	BrandID string `json:"brandId"`
 }
 
-const modelSelect = `SELECT m.id, m.brand_id, COALESCE(b.name, ''), m.name, m.active
-	FROM device_models m LEFT JOIN brands b ON b.id = m.brand_id`
+const modelColumns = `m.id, m.brand_id, COALESCE(b.name, ''), m.name, m.active`
+const modelFrom = `device_models m LEFT JOIN brands b ON b.id = m.brand_id`
+const modelSelect = "SELECT " + modelColumns + " FROM " + modelFrom
 
-// GetDeviceModels — todos los de la organización.
-func GetDeviceModels(orgID string) ([]DeviceModel, error) {
-	rows, err := db.DB.Query(modelSelect+` WHERE m.organization_id = ? AND m.deleted_at IS NULL ORDER BY m.name`, orgID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []DeviceModel{}
-	for rows.Next() {
-		var m DeviceModel
-		if err := rows.Scan(&m.ID, &m.BrandID, &m.BrandName, &m.Name, &m.Active); err != nil {
-			return nil, err
-		}
-		out = append(out, m)
-	}
-	return out, rows.Err()
+func scanDeviceModel(row interface{ Scan(...any) error }) (*DeviceModel, error) {
+	var item DeviceModel
+	err := row.Scan(&item.ID, &item.BrandID, &item.BrandName, &item.Name, &item.Active)
+	return &item, err
+}
+
+func GetDeviceModels(orgID string, opts ListOptions) (Page[DeviceModel], error) {
+
+	return readPage(opts, listSource{
+		columns: modelColumns, from: modelFrom,
+		where:       "m.organization_id = ? AND m.deleted_at IS NULL",
+		search:      likeColumns("m.name", "b.name"),
+		sorts:       map[string]string{"id": "m.id", "name": "m.name", "brand": "b.name"},
+		defaultSort: "name", id: "m.id", active: "m.active",
+	}, scanDeviceModel, orgID)
 }
 
 // GetDeviceModel por id.
 func GetDeviceModel(orgID, id string) (*DeviceModel, error) {
-	var m DeviceModel
-	err := db.DB.QueryRow(modelSelect+` WHERE m.organization_id = ? AND m.id = ? AND m.deleted_at IS NULL`, orgID, id).
-		Scan(&m.ID, &m.BrandID, &m.BrandName, &m.Name, &m.Active)
+	m, err := scanDeviceModel(db.DB.QueryRow(modelSelect+` WHERE m.organization_id = ? AND m.id = ? AND m.deleted_at IS NULL`, orgID, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
-	return &m, err
+	return m, err
 }
 
 func (r *ModelRequest) validate(orgID string) (string, error) {

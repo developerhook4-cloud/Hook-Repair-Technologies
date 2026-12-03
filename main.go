@@ -234,6 +234,8 @@ func setupRouter() *gin.Engine {
 		h.ListClients, h.GetClient, h.CreateClient, h.UpdateClient, h.UpdateClientStatus, h.DeleteClient)
 	crud("/suppliers", models.ViewSuppliers, models.UpdateSuppliers, models.DeleteSuppliers,
 		h.ListSuppliers, h.GetSupplier, h.CreateSupplier, h.UpdateSupplier, h.UpdateSupplierStatus, h.DeleteSupplier)
+	tenant.GET("/products/options", h.RequirePermission(models.ViewInventory), h.ListProductOptions)
+	tenant.GET("/products/stats", h.RequirePermission(models.ViewInventory), h.GetProductStats)
 	crud("/products", models.ViewInventory, models.UpdateInventory, models.DeleteInventory,
 		h.ListProducts, h.GetProduct, h.CreateProduct, h.UpdateProduct, h.UpdateProductStatus, h.DeleteProduct)
 

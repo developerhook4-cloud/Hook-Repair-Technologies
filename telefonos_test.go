@@ -99,9 +99,9 @@ func TestTelefonos_ClienteVariosTelefonos(t *testing.T) {
 	}
 
 	// La lista también trae los teléfonos.
-	var list []models.Client
+	var list models.Page[models.Client]
 	a.do(s.Admin, "GET", s.path("/clients"), nil).decode(t, &list)
-	if len(list) != 1 || len(list[0].Phones) != 3 {
+	if len(list.Items) != 1 || len(list.Items[0].Phones) != 3 {
 		t.Errorf("lista de clientes: %+v", list)
 	}
 

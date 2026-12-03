@@ -54,11 +54,12 @@ func canonicalMovementType(t string) string {
 	return ""
 }
 
-const movementSelect = `
-	SELECT mv.id, mv.product_id, COALESCE(p.name, ''), mv.type, mv.quantity,
-	       mv.previous_stock, mv.current_stock, mv.reason, mv.created_at
-	FROM inventory_movements mv
-	LEFT JOIN products p ON p.id = mv.product_id`
+const movementColumns = `mv.id, mv.product_id, COALESCE(p.name, ''), mv.type, mv.quantity,
+	       mv.previous_stock, mv.current_stock, mv.reason, mv.created_at`
+const movementTable = "inventory_movements mv"
+const movementJoin = " LEFT JOIN products p ON p.id = mv.product_id"
+const movementFrom = movementTable + movementJoin
+const movementSelect = "SELECT " + movementColumns + " FROM " + movementFrom
 
 func scanMovement(sc interface{ Scan(...any) error }) (*Movement, error) {
 	var m Movement
@@ -71,28 +72,28 @@ func scanMovement(sc interface{ Scan(...any) error }) (*Movement, error) {
 	return &m, nil
 }
 
-// GetMovements — movimientos de la organización (opcionalmente de un producto), del más reciente al más viejo.
-func GetMovements(orgID, productID string) ([]Movement, error) {
-	q := movementSelect + ` WHERE mv.organization_id = ?`
+func GetMovements(orgID, productID string, opts ListOptions) (Page[Movement], error) {
+	const typeLabel = "CASE mv.type WHEN 'Entry' THEN 'Entrada' WHEN 'Exit' THEN 'Salida' WHEN 'Adjustment' THEN 'Ajuste' ELSE mv.type END"
+	where := "mv.organization_id = ?"
 	args := []any{orgID}
+	from := movementFrom
 	if productID != "" {
-		q += ` AND mv.product_id = ?`
+		where += " AND mv.product_id = ?"
 		args = append(args, productID)
+	} else if opts.Query == "" && (opts.Sort == "" || opts.Sort == "-date" || opts.Sort == "date") {
+		// Este índice conserva el orden por fecha e ID al leer la página.
+		from = movementTable + " FORCE INDEX (idx_inventory_movements_list_date)" + movementJoin
 	}
-	rows, err := db.DB.Query(q+` ORDER BY mv.created_at DESC, mv.id DESC`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Movement{}
-	for rows.Next() {
-		m, err := scanMovement(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, *m)
-	}
-	return out, rows.Err()
+	return readPage(opts, listSource{
+		columns: movementColumns, from: from, countFrom: movementTable,
+		where:  where,
+		search: likeColumns("p.name", "mv.type", typeLabel, "mv.reason", "DATE_FORMAT(mv.created_at, '%d/%m/%Y')", "DATE_FORMAT(mv.created_at, '%Y-%m-%d')"),
+		sorts: map[string]string{
+			"id": "mv.id", "product": "COALESCE(p.name, '')", "quantity": "mv.quantity", "type": typeLabel,
+			"previousStock": "mv.previous_stock", "currentStock": "mv.current_stock", "date": "mv.created_at",
+		},
+		defaultSort: "-date", id: "mv.id",
+	}, scanMovement, args...)
 }
 
 // GetMovement por id.

@@ -7,8 +7,10 @@
   const endpoint = Hook.org('categories');
 
   const state = ui.listState({
+    endpoint,
     perPage: 5,
-    search: (r, t) => ui.norm(r.name).includes(t),
+    error: 'No se pudieron cargar las categorías.',
+    params: () => ({ active: true }),
     render,
   });
 
@@ -30,14 +32,7 @@
     ui.pagination(document.getElementById('pager'), { page: state.page, total: state.totalPages, onChange: (p) => state.goTo(p) });
   }
 
-  async function load() {
-    try {
-      const rows = await Hook.get(endpoint);
-      state.set(rows.filter((c) => c.active));
-    } catch (err) {
-      ui.error(err, 'No se pudieron cargar las categorías.');
-    }
-  }
+  const load = () => state.refresh();
 
   // ── Buscador de íconos (app-icon-search) ────────────────────────────
   let iconsCache = null;
@@ -154,8 +149,7 @@
       name: category.name,
       onConfirm: async () => {
         await Hook.del(`${endpoint}/${category.id}`);
-        state.rows = state.rows.filter((r) => r.id !== category.id);
-        state.refresh();
+        await load();
         ui.toast('Cambios guardados');
       },
     });
