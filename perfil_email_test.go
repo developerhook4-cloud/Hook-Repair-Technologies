@@ -73,6 +73,9 @@ func TestOldPasswordFallidoCuentaParaLimitador429(t *testing.T) {
 	ok := testPassword
 	r := a.do(c, "PUT", "/api/users/me", perfilBody("Persona", nuevo, &ok))
 	expect(t, "bloqueado", r, http.StatusTooManyRequests)
+	// Cambiar solo el nombre no toca credenciales: el bloqueo no lo impide.
+	r = a.do(c, "PUT", "/api/users/me", perfilBody("Otro nombre", email, nil))
+	expect(t, "solo nombre con bloqueo", r, http.StatusOK)
 	// El bloqueo es del par email+IP: el login desde otra IP sigue entrando.
 	if rec := a.loginRaw("198.51.100.99", email, testPassword); rec.Code != http.StatusOK {
 		t.Fatalf("login desde otra IP: %d, quiero 200", rec.Code)

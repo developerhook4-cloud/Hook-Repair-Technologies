@@ -195,7 +195,8 @@ func UpdateProfile(c *gin.Context) {
 	// La contraseña actual se comprueba al cambiar email o contraseña: los
 	// intentos fallidos cuentan en el mismo limitador que el login (KAN-165).
 	ip, email := c.ClientIP(), normalizeLoginEmail(currentUser(c).Email)
-	if loginBlocked(ip, email) {
+	changesCredentials := normalizeLoginEmail(in.Email) != email || (in.NewPassword != nil && *in.NewPassword != "")
+	if changesCredentials && loginBlocked(ip, email) {
 		tooManyLogins(c)
 		return
 	}
