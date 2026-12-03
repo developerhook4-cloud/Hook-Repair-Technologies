@@ -3,6 +3,7 @@ package db
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"fmt"
 	"os"
 	"strings"
@@ -191,6 +192,53 @@ func TestLoadPostalCatalogEnLotes(t *testing.T) {
 	n, err := LoadPostalCatalog(strings.NewReader(b.String()))
 	if err != nil || n != total {
 		t.Fatalf("n=%d err=%v, quiero %d", n, err, total)
+	}
+}
+
+func TestLoadPostalCatalogEsperaElCandado(t *testing.T) {
+	freshDB(t)
+	ctx := context.Background()
+	conn, err := DB.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	var locked int
+	if err := conn.QueryRowContext(ctx, `SELECT GET_LOCK(?, 0)`, postalLock).Scan(&locked); err != nil || locked != 1 {
+		t.Fatalf("bloquear el catálogo: locked=%d err=%v", locked, err)
+	}
+	released := false
+	release := func() {
+		if !released {
+			if _, err := conn.ExecContext(ctx, `SELECT RELEASE_LOCK(?)`, postalLock); err != nil {
+				t.Error(err)
+			}
+			released = true
+		}
+	}
+	defer release()
+
+	done := make(chan error, 1)
+	go func() {
+		n, err := LoadPostalCatalog(strings.NewReader("83000\tModelo\tColonia\tHermosillo\tHermosillo\tSonora\n"))
+		if err == nil && n != 1 {
+			err = fmt.Errorf("cargó %d filas, quiero 1", n)
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("la carga terminó mientras otro proceso tenía el candado: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	release()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("la carga no continuó al liberar el candado")
 	}
 }
 
