@@ -101,7 +101,7 @@ func (r *SaveUserRequest) normalize(requirePassword bool) error {
 		return Invalid("El nombre es obligatorio (máximo 150 caracteres).")
 	}
 	if !validPersonName(r.Name) {
-		return Invalid("El nombre solo puede tener letras, espacios, apóstrofes o guiones.")
+		return Invalid("El nombre solo puede tener letras, espacios, puntos, apóstrofes o guiones.")
 	}
 	if r.Email == "" || !IsEmail(r.Email) || runeLen(r.Email) > 255 {
 		return Invalid("El email es obligatorio y debe ser válido.")

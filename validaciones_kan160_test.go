@@ -20,7 +20,7 @@ func TestEmpleadoNombreConHTMLDa400(t *testing.T) {
 		expect(t, "empleado con nombre "+name, r, http.StatusBadRequest)
 	}
 	expect(t, "empleado con nombre válido", s.app.do(s.Admin, "POST", s.path("/users"), map[string]any{
-		"name": "María Güemes O'Neil-Ruiz", "email": "ok" + u + "@ejemplo.com", "password": testPassword}), http.StatusCreated)
+		"name": "María Güemes O'Neil-Ruiz Jr.", "email": "ok" + u + "@ejemplo.com", "password": testPassword}), http.StatusCreated)
 }
 
 func serviceBody(extra map[string]any) map[string]any {

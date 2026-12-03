@@ -88,6 +88,7 @@ test('valida nombres de personas con letras Unicode', () => {
   assert.equal(validate('María Güemes'), true);
   assert.equal(validate("Anne O'Neil"), true);
   assert.equal(validate('Ana-María'), true);
+  assert.equal(validate('Juan Jr.'), true);
   assert.equal(validate('Ana 123'), false);
 });
 
