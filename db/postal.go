@@ -75,7 +75,7 @@ func LoadPostalFile(r io.Reader) (int, error) {
 // y lo inserta en postal_codes en lotes dentro de una sola transacción. Si la
 // tabla ya tiene filas no hace nada (devuelve 0), así que es idempotente. Un
 // candado de MySQL evita que dos instancias que arrancan a la vez la llenen
-// dos veces.
+// dos veces; la segunda espera a que termine la primera y vuelve a comprobar la tabla.
 func LoadPostalCatalog(r io.Reader) (int, error) {
 	ctx := context.Background()
 	// El candado vive en la sesión: se usa una conexión dedicada.
@@ -86,11 +86,11 @@ func LoadPostalCatalog(r io.Reader) (int, error) {
 	defer conn.Close()
 
 	var got sql.NullInt64
-	if err := conn.QueryRowContext(ctx, `SELECT GET_LOCK(?, 0)`, postalLock).Scan(&got); err != nil {
+	if err := conn.QueryRowContext(ctx, `SELECT GET_LOCK(?, 60)`, postalLock).Scan(&got); err != nil {
 		return 0, err
 	}
-	if got.Int64 != 1 {
-		return 0, nil // otra instancia la está cargando
+	if !got.Valid || got.Int64 != 1 {
+		return 0, fmt.Errorf("no se pudo obtener el candado de carga del catálogo postal")
 	}
 	defer conn.ExecContext(ctx, `SELECT RELEASE_LOCK(?)`, postalLock)
 

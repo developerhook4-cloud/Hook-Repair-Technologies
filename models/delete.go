@@ -6,8 +6,6 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
-
-	"hook-repair/db"
 )
 
 // ── Eliminar ───────────────────────────────────────────────────────────
@@ -125,13 +123,21 @@ func DeleteUser(actor *SessionUser, orgID, userID string) error {
 	if err := ensureCanTouchUser(actor, orgID, u); err != nil {
 		return err
 	}
-	if err := ensureAdminRemains(orgID, userID, ""); err != nil {
+	// Comprobar y eliminar van en una sola transacción con el candado de la
+	// organización: dos eliminaciones simultáneas no pueden dejarla sin
+	// administrador (KAN-154).
+	return withTx(func(tx *sql.Tx) error {
+		if err := lockOrganization(tx, orgID); err != nil {
+			return err
+		}
+		if err := ensureAdminRemains(tx, orgID, userID, ""); err != nil {
+			return err
+		}
+		// Eliminar también invalida sus sesiones (KAN-143).
+		_, err := tx.Exec(`UPDATE users SET deleted_at = UTC_TIMESTAMP(), active = 0, session_version = session_version + 1
+			WHERE organization_id = ? AND id = ? AND deleted_at IS NULL`, orgID, userID)
 		return err
-	}
-	// Eliminar también invalida sus sesiones (KAN-143).
-	_, err = db.DB.Exec(`UPDATE users SET deleted_at = UTC_TIMESTAMP(), active = 0, session_version = session_version + 1
-		WHERE organization_id = ? AND id = ? AND deleted_at IS NULL`, orgID, userID)
-	return err
+	})
 }
 
 // DeleteRole elimina un rol que ya no tenga usuarios.
@@ -143,16 +149,76 @@ func DeleteRole(actor *SessionUser, orgID, roleID string) error {
 	if err := ensureCanModifyRole(actor, orgID, role); err != nil {
 		return err
 	}
-	var users int
-	if err := db.DB.QueryRow(`SELECT COUNT(*) FROM users WHERE organization_id = ? AND role_id = ? AND deleted_at IS NULL`,
-		orgID, roleID).Scan(&users); err != nil {
+	// La cuenta de usuarios y la baja del rol van bajo el candado de la
+	// organización: asignar un usuario al rol toma el mismo candado, así no queda
+	// nadie con un rol eliminado (KAN-154).
+	return withTx(func(tx *sql.Tx) error {
+		if err := lockOrganization(tx, orgID); err != nil {
+			return err
+		}
+		users, err := countRoleUsers(tx, orgID, roleID)
+		if err != nil {
+			return err
+		}
+		if users > 0 {
+			return Conflict("No se puede eliminar el rol porque tiene %d usuario(s) asignado(s). Cámbialos de rol primero.", users)
+		}
+		_, err = tx.Exec(`UPDATE roles SET deleted_at = UTC_TIMESTAMP(), active = 0
+			WHERE organization_id = ? AND id = ? AND deleted_at IS NULL`, orgID, roleID)
 		return err
+	})
+}
+
+// countRoleUsers cuenta los usuarios no eliminados asignados a un rol.
+func countRoleUsers(q queryer, orgID, roleID string) (int, error) {
+	var n int
+	err := q.QueryRow(`SELECT COUNT(*) FROM users WHERE organization_id = ? AND role_id = ? AND deleted_at IS NULL`,
+		orgID, roleID).Scan(&n)
+	return n, err
+}
+
+// rolePermissionsLocked lee el rol, ya con el candado de la organización tomado.
+func rolePermissionsLocked(tx *sql.Tx, orgID, roleID string) ([]string, bool, error) {
+	var perms sql.NullString
+	var active bool
+	err := tx.QueryRow(`SELECT permissions, active FROM roles WHERE organization_id = ? AND id = ? AND deleted_at IS NULL`,
+		orgID, roleID).Scan(&perms, &active)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, false, Invalid("El rol no pertenece a esta organización.")
 	}
-	if users > 0 {
-		return Conflict("No se puede eliminar el rol porque tiene %d usuario(s) asignado(s). Cámbialos de rol primero.", users)
+	return jsonList(perms), active, err
+}
+
+// roleForAssignmentLocked exige que el rol siga vivo y activo antes de asignarlo.
+func roleForAssignmentLocked(tx *sql.Tx, orgID, roleID string) ([]string, error) {
+	perms, active, err := rolePermissionsLocked(tx, orgID, roleID)
+	if err != nil {
+		return nil, err
 	}
-	_, err = db.DB.Exec(`UPDATE roles SET deleted_at = UTC_TIMESTAMP(), active = 0
-		WHERE organization_id = ? AND id = ? AND deleted_at IS NULL`, orgID, roleID)
+	if !active {
+		return nil, Invalid("No se puede asignar un rol inactivo.")
+	}
+	return perms, nil
+}
+
+// queryer — lo que comparten *sql.DB y *sql.Tx para leer.
+type queryer interface {
+	Query(query string, args ...any) (*sql.Rows, error)
+	QueryRow(query string, args ...any) *sql.Row
+}
+
+// lockOrganization toma el candado de la organización (SELECT ... FOR UPDATE
+// sobre su fila) hasta el fin de la transacción. Toda operación que compruebe y
+// luego cambie administradores, roles o la asignación de rol de un usuario lo
+// toma primero: así dos peticiones simultáneas se serializan por organización y
+// la segunda ve lo que dejó la primera (KAN-154). Debe ser lo primero que lee la
+// transacción, para que sus lecturas posteriores vean lo ya confirmado.
+func lockOrganization(tx *sql.Tx, orgID string) error {
+	var id string
+	err := tx.QueryRow(`SELECT id FROM organizations WHERE id = ? FOR UPDATE`, orgID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
 	return err
 }
 
@@ -163,53 +229,62 @@ func IsAdminRole(perms []string) bool {
 	return HasPermission(perms, UpdateUsers) && HasPermission(perms, UpdateRoles)
 }
 
-// countAdmins cuenta los usuarios activos con rol de administrador, sin contar
-// al usuario exceptUserID ni a los que tienen el rol exceptRoleID.
-func countAdmins(orgID, exceptUserID, exceptRoleID string) (int, error) {
-	rows, err := db.DB.Query(`
-		SELECT u.id, u.role_id, r.permissions
+// adminCandidateFilter — prefiltro en SQL de los roles que podrían ser de
+// administrador: llevan "*" o Users.Update y Roles.Update (sin distinguir
+// mayúsculas, como HasPermission). Es un filtro grueso: IsAdminRole confirma.
+// Así no se traen a Go los usuarios de toda la organización (KAN-153).
+const adminCandidateFilter = `(LOWER(CAST(r.permissions AS CHAR)) LIKE '%"*"%'
+	OR (LOWER(CAST(r.permissions AS CHAR)) LIKE '%"users.update"%'
+	    AND LOWER(CAST(r.permissions AS CHAR)) LIKE '%"roles.update"%'))`
+
+// otherAdminExists dice si hay al menos un usuario activo con rol de
+// administrador, sin contar al usuario exceptUserID ni a los que tienen el rol
+// exceptRoleID. Corta en el primero que encuentra. Para que la respuesta valga,
+// quien la usa para decidir un cambio debe tener tomado lockOrganization.
+func otherAdminExists(q queryer, orgID, exceptUserID, exceptRoleID string) (bool, error) {
+	rows, err := q.Query(`
+		SELECT r.permissions
 		FROM users u JOIN roles r ON r.id = u.role_id
 		WHERE u.organization_id = ? AND u.active = 1 AND u.deleted_at IS NULL
-		  AND r.active = 1 AND r.deleted_at IS NULL`, orgID)
+		  AND r.active = 1 AND r.deleted_at IS NULL
+		  AND (? = '' OR u.id <> ?) AND (? = '' OR u.role_id <> ?)
+		  AND `+adminCandidateFilter,
+		orgID, exceptUserID, exceptUserID, exceptRoleID, exceptRoleID)
 	if err != nil {
-		return 0, err
+		return false, err
 	}
 	defer rows.Close()
-	n := 0
 	for rows.Next() {
-		var uid, rid string
 		var perms sql.NullString
-		if err := rows.Scan(&uid, &rid, &perms); err != nil {
-			return 0, err
-		}
-		if uid == exceptUserID || rid == exceptRoleID {
-			continue
+		if err := rows.Scan(&perms); err != nil {
+			return false, err
 		}
 		if IsAdminRole(jsonList(perms)) {
-			n++
+			return true, nil
 		}
 	}
-	return n, rows.Err()
+	return false, rows.Err()
 }
 
 var errLastAdmin = Conflict("Debe quedar al menos un administrador activo en la organización. Crea o asigna otro administrador antes de hacer este cambio.")
 
 // ensureAdminRemains revisa que, si el usuario (o el rol) deja de ser
 // administrador, quede al menos otro.
-func ensureAdminRemains(orgID, userID, roleID string) error {
-	n, err := countAdmins(orgID, userID, roleID)
+// Debe llamarse con el candado de la organización tomado (lockOrganization).
+func ensureAdminRemains(q queryer, orgID, userID, roleID string) error {
+	other, err := otherAdminExists(q, orgID, userID, roleID)
 	if err != nil {
 		return err
 	}
-	if n > 0 {
+	if other {
 		return nil
 	}
 	// No queda otro: solo es problema si el afectado sí era administrador.
-	affected, err := countAdmins(orgID, "", "")
+	affected, err := otherAdminExists(q, orgID, "", "")
 	if err != nil {
 		return err
 	}
-	if affected > 0 {
+	if affected {
 		return errLastAdmin
 	}
 	return nil
