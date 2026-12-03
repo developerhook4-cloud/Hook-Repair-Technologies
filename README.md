@@ -144,6 +144,18 @@ a `/api/*` y `POST /logout` deben traer `Origin` (o `Referer`) del mismo host; s
 `GET /logout` ya no cierra sesión: salir es `POST /logout` o `POST /api/auth/logout`.
 En producción (Railway o `APP_ENV=production`) la cookie es siempre `Secure` y se envía HSTS.
 
+### Bajas de marcas y registros duplicados
+
+`GET /api/{orgId}/brands/{id}/delete-impact` devuelve `{modelCount}`. El conteo
+incluye los modelos activos e inactivos que se eliminarían. Para comprobarlo al
+confirmar, la interfaz envía `DELETE /api/{orgId}/brands/{id}?modelCount=N`.
+Si la cantidad cambió, la API devuelve `409` y conserva la marca y sus modelos.
+
+Al crear o cambiar la identidad de un contacto, la combinación de nombre y
+correo electrónico del proveedor, o de nombre y teléfono principal normalizado
+del cliente, debe ser única en la organización. Los registros inactivos cuentan
+para esta validación y las bajas lógicas liberan la combinación. Una coincidencia
+devuelve `409`.
 ### Recepción de órdenes de compra
 
 En `POST /api/{orgId}/goods-receipts`, omitir `lines` o enviar `lines: null`

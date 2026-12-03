@@ -2,7 +2,7 @@
 
 {{define "settings-categories"}}{{template "layout-start" .}}
 {{template "settings-card-start" .}}
-  {{template "list-toolbar" dict "Title" "Categorías de reparaciones" "Placeholder" "Buscar categoría..." "Button" "Agregar nueva categoría"}}
+  {{template "list-toolbar" dict "Title" "Categorías de reparaciones" "Placeholder" "Buscar categoría..." "Button" (and (.Can "Catalogs.Update") "Agregar nueva categoría")}}
   <div id="list" class="card-list"></div>
   <div id="pager"></div>
 {{template "settings-card-end" .}}
@@ -10,7 +10,7 @@
 
 {{define "settings-brands"}}{{template "layout-start" .}}
 {{template "settings-card-start" .}}
-  {{template "list-toolbar" dict "Title" "Marcas de dispositivos" "Placeholder" "Buscar marca..." "Button" "Agregar nueva marca"}}
+  {{template "list-toolbar" dict "Title" "Marcas de dispositivos" "Placeholder" "Buscar marca..." "Button" (and (.Can "Catalogs.Update") "Agregar nueva marca")}}
   <div id="list" class="card-list"></div>
   <div id="pager"></div>
 {{template "settings-card-end" .}}
@@ -18,7 +18,7 @@
 
 {{define "settings-models"}}{{template "layout-start" .}}
 {{template "settings-card-start" .}}
-  {{template "list-toolbar" dict "Title" "Modelos de dispositivos" "Placeholder" "Buscar modelo o marca..." "Button" "Agregar nuevo dispositivo"}}
+  {{template "list-toolbar" dict "Title" "Modelos de dispositivos" "Placeholder" "Buscar modelo o marca..." "Button" (and (.Can "Catalogs.Update") "Agregar nuevo dispositivo")}}
   <div id="list" class="card-list"></div>
   <div id="pager"></div>
 {{template "settings-card-end" .}}

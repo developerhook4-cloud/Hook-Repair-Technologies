@@ -5,29 +5,34 @@
   const { ui } = Hook;
   const esc = ui.esc;
   const endpoint = Hook.org('categories');
+  const canEdit = Hook.can('Catalogs.Update');
+  const canDelete = Hook.can('Catalogs.Delete');
 
   const state = ui.listState({
     endpoint,
     perPage: 5,
     error: 'No se pudieron cargar las categorías.',
-    params: () => ({ active: true }),
     render,
   });
 
   const list = ui.cardList(document.getElementById('list'), {
     emptyText: 'No se encontraron categorías.',
-    rowHtml: (c, last) => `
+    rowHtml: (c) => `
       <div class="card-row">
-        <div class="card-row__main">
-          <h4 class="label-normal card-row__title">${esc(c.name)}</h4>
-          ${c.icon ? `<i class="${esc(c.icon)} card-row__glyph"></i>` : ''}
+        <div class="card-row__text">
+          <div class="card-row__main">
+            <h4 class="label-normal card-row__title">${esc(c.name)}</h4>
+            ${c.icon ? `<i class="${esc(c.icon)} card-row__glyph"></i>` : ''}
+          </div>
+          ${ui.statusPill(c.active)}
         </div>
-        ${ui.cardButtons({
-          canEdit: Hook.can('Catalogs.Update'),
-          canDelete: Hook.can('Catalogs.Delete'),
-        })}
+        ${ui.cardButtons({ canEdit, canDelete, active: c.active })}
       </div>`,
-    onAction: (action, c) => (action === 'edit' ? openModal(c) : openDelete(c)),
+    onAction(action, c, button) {
+      if (action === 'edit') openModal(c);
+      if (action === 'delete') openDelete(c);
+      if (action === 'status') ui.toggleCatalogStatus(endpoint, c, button, load);
+    },
   });
 
   function render() {
@@ -159,8 +164,8 @@
   }
 
   const addBtn = document.getElementById('addBtn');
-  addBtn.hidden = !Hook.can('Catalogs.Update');
-  if (!addBtn.hidden) addBtn.addEventListener('click', () => openModal(null));
+  addBtn.hidden = !canEdit;
+  if (canEdit) addBtn.addEventListener('click', () => openModal(null));
   ui.bindSearch(document.getElementById('search'), state);
   load();
 })();

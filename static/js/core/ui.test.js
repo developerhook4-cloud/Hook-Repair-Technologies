@@ -18,6 +18,28 @@ vm.runInNewContext(source, context);
 
 const ui = context.window.Hook.ui;
 
+test('muestra la acción para reactivar un catálogo a quien puede cambiar su estado', () => {
+  assert.match(ui.cardButtons({ canEdit: false, canDelete: true, active: false }), />Reactivar</);
+  assert.match(ui.cardButtons({ canEdit: true, canDelete: true, active: true }), />Desactivar</);
+  assert.doesNotMatch(ui.cardButtons({ canEdit: true, canDelete: false, active: false }), /data-action="status"/);
+});
+
+test('reactiva el registro y vuelve a cargar su listado', async () => {
+  const originalToast = ui.toast;
+  const originalPatch = context.window.Hook.patch;
+  const actions = [];
+  context.window.Hook.patch = async (path, request) => actions.push([path, request.active]);
+  ui.toast = (message) => actions.push(message);
+  try {
+    await ui.toggleCatalogStatus('/api/1/categories', { id: '3', active: false }, { dataset: {} },
+      () => actions.push('recarga'));
+    assert.deepEqual(actions, [['/api/1/categories/3/status', true], 'recarga', 'Registro reactivado.']);
+  } finally {
+    ui.toast = originalToast;
+    context.window.Hook.patch = originalPatch;
+  }
+});
+
 test('solicita páginas al servidor y descarta respuestas anteriores', async () => {
   const requests = [];
   context.window.Hook.getPage = (path, params) => new Promise((resolve) => requests.push({ path, ...params, resolve }));

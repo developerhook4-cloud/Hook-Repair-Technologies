@@ -162,6 +162,19 @@ func GetBrand(orgID, id string) (*Brand, error) {
 	return b, err
 }
 
+// CountBrandModels cuenta los modelos que se darían de baja al eliminar la marca.
+func CountBrandModels(orgID, id string) (int64, error) {
+	var count int64
+	err := db.DB.QueryRow(`SELECT (
+		SELECT COUNT(*) FROM device_models m
+		WHERE m.organization_id = b.organization_id AND m.brand_id = b.id AND m.deleted_at IS NULL
+	) FROM brands b WHERE b.organization_id = ? AND b.id = ? AND b.deleted_at IS NULL`, orgID, id).Scan(&count)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	return count, err
+}
+
 // CreateBrand crea una marca.
 func CreateBrand(orgID string, r BrandRequest) (*Brand, error) {
 	name, err := validCatalogName(r.Name)
@@ -244,7 +257,7 @@ func GetDeviceModel(orgID, id string) (*DeviceModel, error) {
 	return m, err
 }
 
-func (r *ModelRequest) validate(orgID string) (string, error) {
+func (r *ModelRequest) validate() (string, error) {
 	name, err := validCatalogName(r.Name)
 	if err != nil {
 		return "", err
@@ -252,20 +265,36 @@ func (r *ModelRequest) validate(orgID string) (string, error) {
 	if !IsID(r.BrandID) {
 		return "", Invalid("La marca es obligatoria.")
 	}
-	if _, err := GetBrand(orgID, r.BrandID); err != nil {
-		return "", Invalid("La marca no pertenece a esta organización.")
-	}
 	return name, nil
+}
+
+func lockModelBrand(tx *sql.Tx, orgID, brandID string) error {
+	// La baja de una marca mantiene el bloqueo exclusivo hasta terminar la cascada.
+	var found int
+	err := tx.QueryRow(`SELECT 1 FROM brands
+		WHERE organization_id = ? AND id = ? AND deleted_at IS NULL FOR SHARE`, orgID, brandID).Scan(&found)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Invalid("La marca no pertenece a esta organización.")
+	}
+	return err
 }
 
 // CreateDeviceModel crea un modelo.
 func CreateDeviceModel(orgID string, r ModelRequest) (*DeviceModel, error) {
-	name, err := r.validate(orgID)
+	name, err := r.validate()
 	if err != nil {
 		return nil, err
 	}
-	id, err := insert(db.DB, `INSERT INTO device_models (organization_id, brand_id, name, active) VALUES (?,?,?,1)`,
-		orgID, r.BrandID, name)
+	var id string
+	err = withTx(func(tx *sql.Tx) error {
+		if err := lockModelBrand(tx, orgID, r.BrandID); err != nil {
+			return err
+		}
+		var err error
+		id, err = insert(tx, `INSERT INTO device_models (organization_id, brand_id, name, active) VALUES (?,?,?,1)`,
+			orgID, r.BrandID, name)
+		return err
+	})
 	if err != nil {
 		if IsUniqueViolation(err) {
 			return nil, Conflict("El modelo ya existe para esta marca.")
@@ -277,19 +306,28 @@ func CreateDeviceModel(orgID string, r ModelRequest) (*DeviceModel, error) {
 
 // UpdateDeviceModel cambia nombre y marca.
 func UpdateDeviceModel(orgID, id string, r ModelRequest) (*DeviceModel, error) {
-	name, err := r.validate(orgID)
+	name, err := r.validate()
 	if err != nil {
 		return nil, err
 	}
-	res, err := db.DB.Exec(`UPDATE device_models SET name=?, brand_id=? WHERE organization_id=? AND id=? AND deleted_at IS NULL`, name, r.BrandID, orgID, id)
+	err = withTx(func(tx *sql.Tx) error {
+		if err := lockModelBrand(tx, orgID, r.BrandID); err != nil {
+			return err
+		}
+		res, err := tx.Exec(`UPDATE device_models SET name=?, brand_id=? WHERE organization_id=? AND id=? AND deleted_at IS NULL`, name, r.BrandID, orgID, id)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
 	if err != nil {
 		if IsUniqueViolation(err) {
 			return nil, Conflict("El modelo ya existe para esta marca.")
 		}
 		return nil, err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return nil, ErrNotFound
 	}
 	return GetDeviceModel(orgID, id)
 }
@@ -313,12 +351,48 @@ func SetCatalogStatus(kind, orgID, id string, active bool) error {
 	if !ok {
 		return errors.New("catálogo desconocido: " + kind)
 	}
+	if kind == "models" && active {
+		return reactivateModel(orgID, id)
+	}
 	res, err := db.DB.Exec(`UPDATE `+table+` SET active=? WHERE organization_id=? AND id=? AND deleted_at IS NULL`, active, orgID, id)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
+	}
+	return nil
+}
+
+// reactivateModel — un modelo solo vuelve a estar activo si su marca lo está.
+// La condición va en el mismo UPDATE para no competir con una baja de la marca.
+func reactivateModel(orgID, id string) error {
+	res, err := db.DB.Exec(`
+		UPDATE device_models m
+		JOIN brands b ON b.id = m.brand_id AND b.organization_id = m.organization_id
+		SET m.active = 1
+		WHERE m.organization_id = ? AND m.id = ? AND m.deleted_at IS NULL
+		  AND b.active = 1 AND b.deleted_at IS NULL`, orgID, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		return nil
+	}
+	var brandActive bool
+	err = db.DB.QueryRow(`
+		SELECT b.active AND b.deleted_at IS NULL
+		FROM device_models m
+		JOIN brands b ON b.id = m.brand_id
+		WHERE m.organization_id = ? AND m.id = ? AND m.deleted_at IS NULL`, orgID, id).Scan(&brandActive)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if !brandActive {
+		return Conflict("Reactiva primero la marca del modelo.")
 	}
 	return nil
 }

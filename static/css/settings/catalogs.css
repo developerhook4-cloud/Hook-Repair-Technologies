@@ -5,6 +5,11 @@
    ========================================================= */
 .card-row__glyph { color: var(--dark-1); }
 .card-row__main .card-row__title { margin-bottom: 4px; padding-right: 12px; }
+.card-row__text > .pill { align-self: flex-start; margin-top: 4px; }
+@media (max-width: 480px) {
+  .card-row { padding-inline: 12px; gap: 8px; }
+  .card-actions { gap: 5px; }
+}
 
 /* Modal de categoría / marca */
 .catalog-modal { overflow: hidden; }
