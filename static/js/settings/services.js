@@ -175,8 +175,8 @@
   }
 
   const addBtn = document.getElementById('addBtn');
-addBtn.hidden = !Hook.can('Services.Update');
-if (!addBtn.hidden) addBtn.addEventListener('click', () => openModal(null));
+if (addBtn) addBtn.hidden = !Hook.can('Services.Update');
+if (addBtn && !addBtn.hidden) addBtn.addEventListener('click', () => openModal(null));
   ui.bindSearch(document.getElementById('search'), state);
   load();
 })();

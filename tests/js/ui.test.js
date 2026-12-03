@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const source = fs.readFileSync(path.join(__dirname, 'ui.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '..', '..', 'static', 'js', 'core', 'ui.js'), 'utf8');
 const context = {
   window: {},
   setTimeout,
@@ -118,4 +118,23 @@ test('la página web acepta solo URL http o https con host', () => {
   assert.equal(ui.isHttpUrl('ejemplo.com'), false);
   assert.equal(ui.isHttpUrl('javascript:alert(1)'), false);
   assert.equal(ui.isHttpUrl('ftp://ejemplo.com'), false);
+});
+
+test('escapa fórmulas al exportar CSV', () => {
+  // Excel/Sheets ejecutan celdas que empiezan con = + - @ tab o CR (KAN-166).
+  assert.equal(ui.csvCell('=SUM(A1)'), "'=SUM(A1)");
+  assert.equal(ui.csvCell('+1'), "'+1");
+  assert.equal(ui.csvCell('-1'), "'-1");
+  assert.equal(ui.csvCell('@x'), "'@x");
+  assert.equal(ui.csvCell('\tx'), "'\tx");
+  assert.equal(ui.csvCell('\rx'), '"\'\rx"');
+  // Se combina con el entrecomillado normal.
+  assert.equal(ui.csvCell('=1,2'), '"\'=1,2"');
+  // Texto normal, vacíos y números quedan igual.
+  assert.equal(ui.csvCell('Ana 123'), 'Ana 123');
+  assert.equal(ui.csvCell(''), '');
+  assert.equal(ui.csvCell(null), '');
+  assert.equal(ui.csvCell(undefined), '');
+  assert.equal(ui.csvCell(42), '42');
+  assert.equal(ui.csvCell('a "b"'), '"a ""b"""');
 });
