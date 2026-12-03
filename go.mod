@@ -3,6 +3,7 @@ module hook-repair
 go 1.27.4
 
 require (
+	github.com/gin-contrib/gzip v1.0.1
 	github.com/gin-gonic/gin v1.10.0
 	github.com/go-sql-driver/mysql v1.10.0
 	github.com/gorilla/sessions v1.4.0
