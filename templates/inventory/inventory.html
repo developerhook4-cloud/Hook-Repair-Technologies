@@ -8,6 +8,7 @@
     <input id="search" type="text" placeholder="{{.Placeholder}}" autocomplete="off" />
   </div>
   <div class="inv-toolbar__actions">
+    {{if .ProductFilter}}<div id="productFilter"></div>{{end}}
     {{if .Filters}}
     <button id="filterBtn" type="button" class="btn btn--outline btn--round">
       <i class="fa-solid fa-sliders inv-toolbar__small-icon"></i> Filtros <span id="filterCount" class="inv-toolbar__count" hidden></span>
@@ -42,7 +43,7 @@
 
 {{define "inventory-movements"}}{{template "layout-start" .}}
 {{template "settings-card-start" .}}
-  {{template "inventory-toolbar" dict "Title" "Movimientos de inventario" "Placeholder" "Buscar por producto, tipo, motivo..." "Export" "Exportar" "Button" (and (.Can "Inventory.Update") "Nuevo movimiento")}}
+  {{template "inventory-toolbar" dict "Title" "Movimientos de inventario" "Placeholder" "Buscar por producto, tipo, motivo..." "ProductFilter" true "Export" "Exportar" "Button" (and (.Can "Inventory.Update") "Nuevo movimiento")}}
   <div id="table"></div>
   <div id="pager"></div>
 {{template "settings-card-end" .}}

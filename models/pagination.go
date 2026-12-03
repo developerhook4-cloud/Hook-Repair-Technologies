@@ -1,0 +1,128 @@
+package models
+
+import (
+	"strings"
+
+	"hook-repair/db"
+)
+
+const (
+	DefaultPageSize = 50
+	MaxPageSize     = 200
+)
+
+type ListOptions struct {
+	Page     int
+	PageSize int
+	Query    string
+	Sort     string // Campo ascendente, con prefijo '-' para descendente.
+	Active   *bool
+}
+
+type Page[T any] struct {
+	Items []T   `json:"items"`
+	Total int64 `json:"total"`
+}
+
+// Los nombres de columnas y las expresiones SQL se definen en cada modelo.
+// Los valores de la petición se pasan como parámetros, incluido el texto LIKE.
+type listSource struct {
+	columns     string
+	from        string
+	countFrom   string // Tabla base cuando los filtros sin q no dependen de joins.
+	where       string
+	search      []string
+	sorts       map[string]string
+	defaultSort string
+	id          string
+	active      string
+}
+
+func likePattern(query string) string {
+	return "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(query) + "%"
+}
+
+func likeColumns(columns ...string) []string {
+	for i, column := range columns {
+		columns[i] = column + ` LIKE ? ESCAPE '!'`
+	}
+	return columns
+}
+
+func readPage[T any](opts ListOptions, src listSource, scan func(interface{ Scan(...any) error }) (*T, error), args ...any) (Page[T], error) {
+	result := Page[T]{Items: []T{}}
+	size := min(MaxPageSize, opts.PageSize)
+	if size <= 0 {
+		size = DefaultPageSize
+	}
+	page := max(1, opts.Page)
+	if page-1 > int(^uint(0)>>1)/size {
+		return result, Invalid("page fuera de rango.")
+	}
+	key := opts.Sort
+	if key == "" {
+		key = src.defaultSort
+	}
+	field := strings.TrimPrefix(key, "-")
+	order, ok := src.sorts[field]
+	if !ok {
+		return result, Invalid("sort no es válido.")
+	}
+	direction := " ASC"
+	if key != field {
+		direction = " DESC"
+	}
+	order += direction
+	if src.sorts[field] != src.id {
+		order += ", " + src.id + direction
+	}
+
+	conditions := src.where
+	if conditions == "" {
+		conditions = "1=1"
+	}
+	if opts.Active != nil && src.active != "" {
+		conditions += " AND " + src.active + " = ?"
+		args = append(args, *opts.Active)
+	}
+	if opts.Query != "" {
+		pattern := likePattern(opts.Query)
+		for range src.search {
+			args = append(args, pattern)
+		}
+		conditions += " AND (" + strings.Join(src.search, " OR ") + ")"
+	}
+	countFrom := src.from
+	if opts.Query == "" && src.countFrom != "" {
+		countFrom = src.countFrom
+	}
+	if err := db.DB.QueryRow("SELECT COUNT(*) FROM "+countFrom+" WHERE "+conditions, args...).Scan(&result.Total); err != nil {
+		return result, err
+	}
+	offset := (page - 1) * size
+	if int64(offset) >= result.Total {
+		return result, nil
+	}
+	rows, err := db.DB.Query("SELECT "+src.columns+" FROM "+src.from+" WHERE "+conditions+
+		" ORDER BY "+order+" LIMIT ? OFFSET ?", append(args, size, offset)...)
+	if err != nil {
+		return result, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		item, err := scan(rows)
+		if err != nil {
+			return result, err
+		}
+		result.Items = append(result.Items, *item)
+	}
+	return result, rows.Err()
+}
+
+func itemPointers[T any](items []T) []*T {
+	pointers := make([]*T, len(items))
+	for i := range items {
+		pointers[i] = &items[i]
+	}
+	return pointers
+}

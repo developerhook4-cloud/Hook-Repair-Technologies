@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
 
 	_ "github.com/go-sql-driver/mysql"
 )
@@ -19,22 +20,28 @@ var DB *sql.DB
 //  1. MYSQL_URL="mysql://usuario:password@host:puerto/nombre_db"
 //  2. Variables sueltas: MYSQLHOST, MYSQLPORT, MYSQLUSER, MYSQLPASSWORD, MYSQLDATABASE
 func Connect() {
-	dsn := buildDSN()
-
-	var err error
-	DB, err = sql.Open("mysql", dsn)
+	conn, err := openPool(buildDSN())
 	if err != nil {
-		log.Fatalf("Error abriendo conexión a MySQL: %v", err)
-	}
-
-	DB.SetMaxOpenConns(10)
-	DB.SetMaxIdleConns(5)
-
-	if err := DB.Ping(); err != nil {
 		log.Fatalf("No se pudo conectar a MySQL (Railway): %v", err)
 	}
-
+	DB = conn
 	log.Println("Conectado a MySQL (Railway) correctamente.")
+}
+
+func openPool(dsn string) (*sql.DB, error) {
+	conn, err := sql.Open("mysql", dsn)
+	if err != nil {
+		return nil, err
+	}
+	conn.SetMaxOpenConns(10)
+	conn.SetMaxIdleConns(5)
+	conn.SetConnMaxLifetime(5 * time.Minute)
+	conn.SetConnMaxIdleTime(2 * time.Minute)
+	if err := conn.Ping(); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return conn, nil
 }
 
 // dsnParams: fechas como time.Time, utf8mb4 y todo en UTC (las fechas se
@@ -98,14 +105,8 @@ func ConnectDSN(dsn string) error {
 	if !strings.Contains(dsn, "?") {
 		dsn += "?" + dsnParams
 	}
-	conn, err := sql.Open("mysql", dsn)
+	conn, err := openPool(dsn)
 	if err != nil {
-		return err
-	}
-	conn.SetMaxOpenConns(10)
-	conn.SetMaxIdleConns(5)
-	if err := conn.Ping(); err != nil {
-		conn.Close()
 		return err
 	}
 	DB = conn

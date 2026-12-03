@@ -5,12 +5,11 @@
   const { ui } = Hook;
   const endpoint = Hook.org('users');
   const emailRe = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
-  let roles = [];
-  let rolesAvailable = false;
 
   const state = ui.listState({
+    endpoint,
     perPage: 5,
-    search: (u, t) => ui.norm(u.name).includes(t) || ui.norm(u.email).includes(t),
+    error: 'No se pudieron cargar los usuarios.',
     render,
   });
 
@@ -32,36 +31,7 @@
     ui.pagination(document.getElementById('pager'), { page: state.page, total: state.totalPages, onChange: (p) => state.goTo(p) });
   }
 
-  async function load() {
-    rolesAvailable = false;
-    roles = [];
-
-    try {
-    const users = await Hook.get(endpoint);
-    state.set(users);
-    }
-    catch (err) {
-      ui.error(err, 'No se pudieron cargar los usuarios.');
-      return;
-    }
-
-    if (!Hook.can('Users.Update')) return;
-
-    try {
-      const roleRes = await Hook.get(Hook.org('roles'));
-      roles = (roleRes.roles || []).filter((r) => r.active);
-      rolesAvailable = true;
-    }
-    catch (err) {
-      console.error(err);
-     ui.toast(
-       err.status === 403
-          ? 'Puedes consultar empleados, pero necesitas permiso para consultar roles antes de crearlos o editarlos.'
-          : 'No se pudieron cargar los roles necesarios para crear o editar empleados.',
-        'error',
-      );
-    }
-  }
+  const load = () => state.refresh();
 
   const plain = (label, name, value, placeholder, type = 'text') => `
     <div class="field">
@@ -70,14 +40,16 @@
              class="input" />
     </div>`;
 
-  function openModal(user) {
-    if (!rolesAvailable) {
-      ui.toast(
-      'No se pueden crear ni editar empleados sin cargar los roles.',
-      'error',
-      );
-      return;
+  async function openModal(user) {
+    try {
+      const roles = await Hook.activeCatalog(Hook.org('roles'));
+      showModal(user, roles);
+    } catch (err) {
+      ui.error(err, 'No se pudieron cargar las opciones.');
     }
+  }
+
+  function showModal(user, roles) {
     const editing = !!user;
     const u = user || {};
     const cur = { roleId: editing ? u.roleId : null, active: editing ? u.active : true };

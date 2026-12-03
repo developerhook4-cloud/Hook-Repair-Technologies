@@ -190,16 +190,17 @@ func stockStatus(inStock, warning int) string {
 	}
 }
 
-const productSelect = `
-	SELECT p.id, p.name,
+const productColumns = `p.id, p.name,
 	       c.id, c.name, b.id, b.name,
 	       s.id, s.name, COALESCE(p.upc, ''), p.image_url, p.item_condition,
 	       p.in_stock, p.stock_warning, p.reorder_point,
-	       p.cost_price, p.general_price, p.distributor_price, p.is_serialized, p.active
-	FROM products p
-	LEFT JOIN categories c ON c.id = p.category_id AND c.deleted_at IS NULL
+	       p.cost_price, p.general_price, p.distributor_price, p.is_serialized, p.active`
+const productTable = "products p"
+const productJoins = ` LEFT JOIN categories c ON c.id = p.category_id AND c.deleted_at IS NULL
 	LEFT JOIN brands b ON b.id = p.brand_id AND b.deleted_at IS NULL
 	LEFT JOIN suppliers s ON s.id = p.supplier_id AND s.deleted_at IS NULL`
+const productFrom = productTable + productJoins
+const productSelect = "SELECT " + productColumns + " FROM " + productFrom
 
 func scanProduct(sc interface{ Scan(...any) error }) (*Product, error) {
 	var p Product
@@ -220,9 +221,8 @@ func scanProduct(sc interface{ Scan(...any) error }) (*Product, error) {
 	return &p, nil
 }
 
-// fillProductDetails carga los modelos compatibles y las series de una lista
-// de productos con dos consultas (en vez de una por producto).
-func fillProductDetails(list []*Product) error {
+// fillProductDetails carga modelos compatibles en lote y añade las series al consultar el detalle.
+func fillProductDetails(list []*Product, includeSerials bool) error {
 	if len(list) == 0 {
 		return nil
 	}
@@ -251,7 +251,19 @@ func fillProductDetails(list []*Product) error {
 			p.ModelNames = append(p.ModelNames, name)
 		}
 	}
+	err = rows.Err()
 	rows.Close()
+	if err != nil {
+		return err
+	}
+	for _, p := range list {
+		if len(p.ModelIDs) > 0 {
+			p.ModelID, p.ModelName = &p.ModelIDs[0], &p.ModelNames[0]
+		}
+	}
+	if !includeSerials {
+		return nil
+	}
 
 	rows, err = db.DB.Query(`SELECT product_id, imei FROM product_serials WHERE product_id IN (`+in+`) AND deleted_at IS NULL AND status = 'Disponible' ORDER BY imei`, anySlice(ids)...)
 	if err != nil {
@@ -267,45 +279,106 @@ func fillProductDetails(list []*Product) error {
 			p.SerialNumbers = append(p.SerialNumbers, imei)
 		}
 	}
-	for _, p := range list {
-		if len(p.ModelIDs) > 0 {
-			p.ModelID, p.ModelName = &p.ModelIDs[0], &p.ModelNames[0]
-		}
-	}
 	return rows.Err()
 }
 
 // Categoría, marca, proveedor y modelos eliminados no se muestran en la lectura
 // (el producto conserva el id guardado; solo deja de verse): KAN-145.
 
-// GetProducts — productos de la organización. Con onlyActive solo los activos.
-func GetProducts(orgID string, onlyActive bool) ([]Product, error) {
-	q := productSelect + ` WHERE p.organization_id = ? AND p.deleted_at IS NULL`
-	if onlyActive {
-		q += ` AND p.active = 1`
+const productScope = `p.organization_id = ? AND p.deleted_at IS NULL`
+const productStockStatus = `CASE WHEN p.in_stock = 0 THEN 'Agotado'
+	WHEN p.in_stock <= p.stock_warning THEN 'Bajo Stock' ELSE 'En Stock' END`
+const productModelQuery = `FROM product_models pm JOIN device_models m ON m.id = pm.model_id AND m.deleted_at IS NULL
+	WHERE pm.product_id = p.id`
+const productModelMatch = `EXISTS (SELECT 1 ` + productModelQuery + ` AND m.name LIKE ? ESCAPE '!')`
+
+type ProductFilters struct {
+	Name, Model, Status             string
+	CategoryID, BrandID, SupplierID string
+}
+
+func GetProducts(orgID string, opts ListOptions, filters ProductFilters) (Page[Product], error) {
+	where, args := productScope, []any{orgID}
+	from := productFrom
+	countFrom := productTable + " FORCE INDEX (idx_products_list_name)"
+	if filters.CategoryID != "" || filters.BrandID != "" || filters.SupplierID != "" {
+		countFrom = productFrom
 	}
-	rows, err := db.DB.Query(q+` ORDER BY p.name`, orgID)
-	if err != nil {
-		return nil, err
+	if filters == (ProductFilters{}) && opts.Query == "" && (opts.Sort == "" || opts.Sort == "name" || opts.Sort == "-name") {
+		// Evita ordenar todo el catálogo cuando se puede leer en orden de nombre e ID.
+		from = countFrom + productJoins
 	}
-	ptrs := []*Product{}
-	for rows.Next() {
-		p, err := scanProduct(rows)
-		if err != nil {
-			rows.Close()
-			return nil, err
+	for _, filter := range []struct{ condition, value string }{
+		{"c.id = ?", filters.CategoryID}, {"b.id = ?", filters.BrandID}, {"s.id = ?", filters.SupplierID},
+		{`p.name LIKE ? ESCAPE '!'`, filterPattern(filters.Name)}, {productModelMatch, filterPattern(filters.Model)},
+		{productStockStatus + " = ?", filters.Status},
+	} {
+		if filter.value != "" {
+			where += " AND " + filter.condition
+			args = append(args, filter.value)
 		}
-		ptrs = append(ptrs, p)
 	}
-	rows.Close()
-	if err := fillProductDetails(ptrs); err != nil {
-		return nil, err
+	search := append(likeColumns("CAST(p.id AS CHAR)", "p.upc", "p.name", "c.name", "b.name", "s.name"),
+		productModelMatch, `EXISTS (SELECT 1 FROM product_serials ps WHERE ps.product_id = p.id
+		AND ps.deleted_at IS NULL AND ps.status = 'Disponible' AND ps.imei LIKE ? ESCAPE '!')`)
+	out, err := readPage(opts, listSource{
+		columns: productColumns, from: from, countFrom: countFrom, where: where, search: search,
+		sorts: map[string]string{
+			"id": "p.id", "name": "p.name", "upc": "p.upc", "category": "c.name", "brand": "b.name",
+			"models": "(SELECT MIN(m.name) " + productModelQuery + ")", "status": productStockStatus, "stock": "p.in_stock",
+		},
+		defaultSort: "name", id: "p.id", active: "p.active",
+	}, scanProduct, args...)
+	if err != nil {
+		return out, err
 	}
-	out := make([]Product, len(ptrs))
-	for i, p := range ptrs {
-		out[i] = *p
+	return out, fillProductDetails(itemPointers(out.Items), false)
+}
+
+func filterPattern(term string) string {
+	if term == "" {
+		return ""
 	}
-	return out, nil
+	return likePattern(term)
+}
+
+type ProductOption struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	IsSerialized bool   `json:"isSerialized"`
+}
+
+func scanProductOption(row interface{ Scan(...any) error }) (*ProductOption, error) {
+	var option ProductOption
+	err := row.Scan(&option.ID, &option.Name, &option.IsSerialized)
+	return &option, err
+}
+
+func GetProductOptions(orgID string, opts ListOptions) (Page[ProductOption], error) {
+	return readPage(opts, listSource{
+		columns: "p.id, p.name, p.is_serialized", from: "products p", where: productScope,
+		search: likeColumns("p.name", "p.upc", "CAST(p.id AS CHAR)"),
+		sorts:  map[string]string{"name": "p.name", "id": "p.id"}, defaultSort: "name", id: "p.id", active: "p.active",
+	}, scanProductOption, orgID)
+}
+
+type ProductStats struct {
+	Products int64   `json:"products"`
+	Pieces   int64   `json:"pieces"`
+	Value    float64 `json:"value"`
+	Low      int64   `json:"low"`
+	Out      int64   `json:"out"`
+}
+
+func GetProductStats(orgID string) (ProductStats, error) {
+	var stats ProductStats
+	err := db.DB.QueryRow(`SELECT COUNT(*), COALESCE(SUM(p.in_stock), 0),
+		COALESCE(SUM(p.in_stock * p.cost_price), 0),
+		COUNT(CASE WHEN p.in_stock <> 0 AND p.in_stock <= p.stock_warning THEN 1 END),
+		COUNT(CASE WHEN p.in_stock = 0 THEN 1 END)
+		FROM products p WHERE `+productScope+` AND p.active = 1`, orgID).
+		Scan(&stats.Products, &stats.Pieces, &stats.Value, &stats.Low, &stats.Out)
+	return stats, err
 }
 
 // GetProduct por id.
@@ -317,7 +390,7 @@ func GetProduct(orgID, id string) (*Product, error) {
 	if err != nil {
 		return nil, err
 	}
-	return p, fillProductDetails([]*Product{p})
+	return p, fillProductDetails([]*Product{p}, true)
 }
 
 // cleanSerials quita espacios, rechaza IMEI vacíos y valida que no se repitan.

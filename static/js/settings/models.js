@@ -5,11 +5,12 @@
   const { ui } = Hook;
   const esc = ui.esc;
   const endpoint = Hook.org('models');
-  let brands = [];
 
   const state = ui.listState({
+    endpoint,
     perPage: 5,
-    search: (r, t) => ui.norm(r.name).includes(t) || ui.norm(r.brandName).includes(t),
+    error: 'No se pudieron cargar los modelos.',
+    params: () => ({ active: true }),
     render,
   });
 
@@ -34,17 +35,18 @@
     ui.pagination(document.getElementById('pager'), { page: state.page, total: state.totalPages, onChange: (p) => state.goTo(p), layout: 'center' });
   }
 
-  async function load() {
+  const load = () => state.refresh();
+
+  async function openModal(model) {
     try {
-      const [models, brandRows] = await Promise.all([Hook.get(endpoint), Hook.get(Hook.org('brands'))]);
-      brands = brandRows.filter((b) => b.active);
-      state.set(models.filter((m) => m.active));
+      const brands = await Hook.activeCatalog(Hook.org('brands'));
+      showModal(model, brands);
     } catch (err) {
-      ui.error(err, 'No se pudieron cargar los modelos.');
+      ui.error(err, 'No se pudieron cargar las opciones.');
     }
   }
 
-  function openModal(model) {
+  function showModal(model, brands) {
     const editing = !!model;
     let brandId = editing ? model.brandId : null;
     const m = ui.modal(`
@@ -100,8 +102,7 @@
       name: model.name,
       onConfirm: async () => {
         await Hook.del(`${endpoint}/${model.id}`);
-        state.rows = state.rows.filter((r) => r.id !== model.id);
-        state.refresh();
+        await load();
         ui.toast('Cambios guardados');
       },
     });

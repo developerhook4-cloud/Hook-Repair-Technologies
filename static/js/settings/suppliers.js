@@ -8,8 +8,9 @@
   const emailRe = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
   const state = ui.listState({
+    endpoint,
     perPage: 5,
-    search: (s, t) => ui.norm(s.id).includes(t) || ui.norm(s.name).includes(t) || ui.norm(s.email).includes(t) || ui.norm(s.phone1).includes(t),
+    error: 'No se pudieron cargar los proveedores.',
     render,
   });
 
@@ -35,13 +36,7 @@
     ui.pagination(document.getElementById('pager'), { page: state.page, total: state.totalPages, onChange: (p) => state.goTo(p), layout: 'center' });
   }
 
-  async function load() {
-    try {
-      state.set(await Hook.get(endpoint));
-    } catch (err) {
-      ui.error(err, 'Error al cargar proveedores.');
-    }
-  }
+  const load = () => state.refresh();
 
   function openModal(supplier) {
     const editing = !!supplier;

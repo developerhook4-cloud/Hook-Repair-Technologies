@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -12,7 +13,29 @@ import (
 
 // ListProducts — GET (?active=true para solo los activos).
 func ListProducts(c *gin.Context) {
-	out, err := models.GetProducts(orgOf(c), c.Query("active") == "true")
+	filters := models.ProductFilters{
+		Name: strings.TrimSpace(c.Query("name")), Model: strings.TrimSpace(c.Query("model")), Status: c.Query("status"),
+		CategoryID: c.Query("categoryId"), BrandID: c.Query("brandId"), SupplierID: c.Query("supplierId"),
+	}
+	for _, id := range []string{filters.CategoryID, filters.BrandID, filters.SupplierID} {
+		if id != "" && !models.IsID(id) {
+			respondError(c, models.Invalid("El identificador del filtro no es válido."), "product")
+			return
+		}
+	}
+	listResponse(c, "product", func(opts models.ListOptions) (models.Page[models.Product], error) {
+		return models.GetProducts(orgOf(c), opts, filters)
+	})
+}
+
+func ListProductOptions(c *gin.Context) {
+	listResponse(c, "product", func(opts models.ListOptions) (models.Page[models.ProductOption], error) {
+		return models.GetProductOptions(orgOf(c), opts)
+	})
+}
+
+func GetProductStats(c *gin.Context) {
+	out, err := models.GetProductStats(orgOf(c))
 	if err != nil {
 		respondError(c, err, "product")
 		return
@@ -74,12 +97,9 @@ func ListMovements(c *gin.Context) {
 		problem(c, http.StatusBadRequest, "Invalid inventory movement", "productId no es válido.")
 		return
 	}
-	out, err := models.GetMovements(orgOf(c), productID)
-	if err != nil {
-		respondError(c, err, "inventory movement")
-		return
-	}
-	c.JSON(http.StatusOK, out)
+	listResponse(c, "inventory movement", func(opts models.ListOptions) (models.Page[models.Movement], error) {
+		return models.GetMovements(orgOf(c), productID, opts)
+	})
 }
 
 func GetMovement(c *gin.Context) {
@@ -111,12 +131,9 @@ func CreateMovement(c *gin.Context) {
 // ── Órdenes de compra: /api/:orgId/purchase-orders ─────────────────────
 
 func ListPurchaseOrders(c *gin.Context) {
-	out, err := models.GetPurchaseOrders(orgOf(c))
-	if err != nil {
-		respondError(c, err, "purchase order")
-		return
-	}
-	c.JSON(http.StatusOK, out)
+	listResponse(c, "purchase order", func(opts models.ListOptions) (models.Page[models.PurchaseOrder], error) {
+		return models.GetPurchaseOrders(orgOf(c), opts)
+	})
 }
 
 func GetPurchaseOrder(c *gin.Context) {
@@ -154,12 +171,9 @@ func ListGoodsReceipts(c *gin.Context) {
 		problem(c, http.StatusBadRequest, "Invalid goods receipt", "purchaseOrderId no es válido.")
 		return
 	}
-	out, err := models.GetGoodsReceipts(orgOf(c), poID)
-	if err != nil {
-		respondError(c, err, "goods receipt")
-		return
-	}
-	c.JSON(http.StatusOK, out)
+	listResponse(c, "goods receipt", func(opts models.ListOptions) (models.Page[models.GoodsReceipt], error) {
+		return models.GetGoodsReceipts(orgOf(c), poID, opts)
+	})
 }
 
 func GetGoodsReceipt(c *gin.Context) {

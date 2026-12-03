@@ -56,7 +56,9 @@ func (r *SaveRoleRequest) normalize() error {
 	return nil
 }
 
-const roleSelect = `SELECT id, name, permissions, active FROM roles`
+const roleColumns = `id, name, permissions, active`
+const roleFrom = `roles`
+const roleSelect = "SELECT " + roleColumns + " FROM " + roleFrom
 
 func scanRole(sc interface{ Scan(...any) error }) (*Role, error) {
 	var r Role
@@ -68,22 +70,15 @@ func scanRole(sc interface{ Scan(...any) error }) (*Role, error) {
 	return &r, nil
 }
 
-// GetRoles — roles de la organización, por nombre.
-func GetRoles(orgID string) ([]Role, error) {
-	rows, err := db.DB.Query(roleSelect+` WHERE organization_id = ? AND deleted_at IS NULL ORDER BY name`, orgID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Role{}
-	for rows.Next() {
-		r, err := scanRole(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, *r)
-	}
-	return out, rows.Err()
+func GetRoles(orgID string, opts ListOptions) (Page[Role], error) {
+
+	return readPage(opts, listSource{
+		columns: roleColumns, from: roleFrom,
+		where:       "organization_id = ? AND deleted_at IS NULL",
+		search:      likeColumns("name", "CAST(permissions AS CHAR)"),
+		sorts:       map[string]string{"id": "id", "name": "name"},
+		defaultSort: "name", id: "id", active: "active",
+	}, scanRole, orgID)
 }
 
 // GetRole por id dentro de la organización.

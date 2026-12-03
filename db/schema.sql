@@ -211,6 +211,7 @@ CREATE TABLE IF NOT EXISTS products (
   deleted_at             DATETIME      NULL,
   UNIQUE KEY uq_products_upc (upc),
   KEY idx_products_org (organization_id),
+  KEY idx_products_list_name (organization_id, deleted_at, name),
   CONSTRAINT fk_products_category FOREIGN KEY (category_id) REFERENCES categories(id),
   CONSTRAINT fk_products_brand    FOREIGN KEY (brand_id)    REFERENCES brands(id),
   CONSTRAINT fk_products_supplier FOREIGN KEY (supplier_id) REFERENCES suppliers(id)
@@ -252,6 +253,7 @@ CREATE TABLE IF NOT EXISTS inventory_movements (
   reason          VARCHAR(500) NULL,
   created_at      DATETIME     NOT NULL,
   KEY idx_inventory_movements_org (organization_id, product_id, created_at),
+  KEY idx_inventory_movements_list_date (organization_id, created_at),
   CONSTRAINT fk_inventory_movements_product FOREIGN KEY (product_id) REFERENCES products(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
