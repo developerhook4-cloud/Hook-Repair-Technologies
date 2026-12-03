@@ -31,3 +31,5 @@ Thumbs.db
 
 # Caché de Python del SDK de Railway (.railway/)
 __pycache__/
+
+cover.out
