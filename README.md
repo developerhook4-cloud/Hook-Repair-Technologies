@@ -39,6 +39,16 @@ ejecuta `TestPaginationScale` con la misma configuración de MySQL.
 HOOK_TEST_MYSQL='root:root@tcp(127.0.0.1:33306)/' HOOK_TEST_PAGINATION_SCALE=1 go test . -run '^TestPaginationScale$' -count=1 -v
 ```
 
+La prueba `TestPoolAfterIdle` comprueba que el pool retire una conexión ociosa
+y abra otra tras 10 minutos sin tráfico. Define `HOOK_TEST_POOL_IDLE_DSN`
+con el DSN de la instancia que quieras comprobar y ejecuta el comando siguiente.
+La prueba solo consulta el identificador de la conexión. Con `-v` se pueden
+revisar también los mensajes del driver.
+
+```bash
+go test ./db -run '^TestPoolAfterIdle$' -count=1 -v -timeout 12m
+```
+
 ## Listados de la API
 
 Los listados de inventario, configuración y organizaciones devuelven `{items, total}`.
