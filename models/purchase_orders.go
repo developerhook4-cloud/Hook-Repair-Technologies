@@ -90,38 +90,62 @@ type PurchaseOrderStatusRequest struct {
 	PaymentStatus string `json:"paymentStatus"`
 }
 
+type purchaseOrderState struct {
+	number  int
+	status  string
+	payment string
+}
+
+func lockPurchaseOrder(tx *sql.Tx, orgID, id string) (purchaseOrderState, error) {
+	var order purchaseOrderState
+	err := tx.QueryRow(`SELECT id, status, payment_status FROM purchase_orders
+		WHERE organization_id = ? AND id = ? FOR UPDATE`, orgID, id).
+		Scan(&order.number, &order.status, &order.payment)
+	if errors.Is(err, sql.ErrNoRows) {
+		return order, ErrNotFound
+	}
+	return order, err
+}
+
 // UpdatePurchaseOrderStatus cambia el estado de la orden y/o el del pago.
 func UpdatePurchaseOrderStatus(orgID, id string, r PurchaseOrderStatusRequest) (*PurchaseOrder, error) {
-	o, err := GetPurchaseOrder(orgID, id)
+	err := withTx(func(tx *sql.Tx) error {
+		order, err := lockPurchaseOrder(tx, orgID, id)
+		if err != nil {
+			return err
+		}
+		status, payment := order.status, order.payment
+		if r.Status != "" && r.Status != order.status {
+			if !manualStatuses[r.Status] {
+				return Invalid("Ese estado no se puede elegir a mano.")
+			}
+			switch order.status {
+			case POCanceled:
+				return Invalid("La orden ya está cancelada y no se puede cambiar.")
+			case POReceived:
+				return Invalid("La orden ya está recibida y no se puede cambiar.")
+			case POReceivedPartially:
+				return Invalid("La orden ya tiene mercancía recibida; su estado ya no se puede cambiar.")
+			}
+			if !poTransitions[order.status][r.Status] {
+				return Invalid("Ese cambio de estado no es válido para esta orden.")
+			}
+			status = r.Status
+		}
+		if r.PaymentStatus != "" && r.PaymentStatus != order.payment {
+			if status == POCanceled {
+				return Invalid("No se puede cambiar el pago de una orden cancelada.")
+			}
+			if !paymentStatuses[r.PaymentStatus] {
+				return Invalid("El estado del pago no es válido.")
+			}
+			payment = r.PaymentStatus
+		}
+		_, err = tx.Exec(`UPDATE purchase_orders SET status = ?, payment_status = ? WHERE organization_id = ? AND id = ?`,
+			status, payment, orgID, order.number)
+		return err
+	})
 	if err != nil {
-		return nil, err
-	}
-	status, payment := o.Status, o.PaymentStatus
-	if r.Status != "" && r.Status != o.Status {
-		if !manualStatuses[r.Status] {
-			return nil, Invalid("Ese estado no se puede elegir a mano.")
-		}
-		switch o.Status {
-		case POCanceled:
-			return nil, Invalid("La orden ya está cancelada y no se puede cambiar.")
-		case POReceived:
-			return nil, Invalid("La orden ya está recibida y no se puede cambiar.")
-		case POReceivedPartially:
-			return nil, Invalid("La orden ya tiene mercancía recibida; su estado ya no se puede cambiar.")
-		}
-		if !poTransitions[o.Status][r.Status] {
-			return nil, Invalid("Ese cambio de estado no es válido para esta orden.")
-		}
-		status = r.Status
-	}
-	if r.PaymentStatus != "" {
-		if !paymentStatuses[r.PaymentStatus] {
-			return nil, Invalid("El estado del pago no es válido.")
-		}
-		payment = r.PaymentStatus
-	}
-	if _, err := db.DB.Exec(`UPDATE purchase_orders SET status = ?, payment_status = ? WHERE organization_id = ? AND id = ?`,
-		status, payment, orgID, id); err != nil {
 		return nil, err
 	}
 	return GetPurchaseOrder(orgID, id)
@@ -253,11 +277,20 @@ func CreatePurchaseOrder(orgID, userID string, r PurchaseOrderRequest) (*Purchas
 	if err := r.validate(); err != nil {
 		return nil, err
 	}
-	if s, err := GetSupplier(orgID, r.SupplierID); err != nil || !s.Active {
-		return nil, Invalid("El proveedor no existe o está inactivo.")
-	}
 	var id string
 	err := withTx(func(tx *sql.Tx) error {
+		// Las bajas adquieren un bloqueo exclusivo antes de buscar órdenes abiertas.
+		var supplierActive bool
+		err := tx.QueryRow(`SELECT active FROM suppliers
+			WHERE organization_id = ? AND id = ? AND deleted_at IS NULL FOR SHARE`, orgID, r.SupplierID).
+			Scan(&supplierActive)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && !supplierActive) {
+			return Invalid("El proveedor no existe o está inactivo.")
+		}
+		if err != nil {
+			return err
+		}
+
 		type line struct {
 			productID string
 			qty       int
@@ -268,7 +301,8 @@ func CreatePurchaseOrder(orgID, userID string, r PurchaseOrderRequest) (*Purchas
 		for _, p := range r.Products {
 			var cost float64
 			var active bool
-			err := tx.QueryRow(`SELECT cost_price, active FROM products WHERE organization_id = ? AND id = ?`, orgID, p.ProductID).
+			err := tx.QueryRow(`SELECT cost_price, active FROM products
+				WHERE organization_id = ? AND id = ? AND deleted_at IS NULL FOR SHARE`, orgID, p.ProductID).
 				Scan(&cost, &active)
 			if errors.Is(err, sql.ErrNoRows) || (err == nil && !active) {
 				return Invalid("El producto %s no existe o está inactivo.", p.ProductID)
@@ -279,7 +313,6 @@ func CreatePurchaseOrder(orgID, userID string, r PurchaseOrderRequest) (*Purchas
 			lines = append(lines, line{p.ProductID, p.Quantity, cost})
 			total += float64(p.Quantity) * cost
 		}
-		var err error
 		id, err = insert(tx, `INSERT INTO purchase_orders
 			(organization_id, supplier_id, created_by, created_at, status, payment_status, total)
 			VALUES (?,?,?,?,?,?,?)`,
@@ -325,7 +358,7 @@ type GoodsReceipt struct {
 	Lines               []GoodsReceiptLine `json:"lines"`
 }
 
-// GoodsReceiptLineRequest — cantidad recibida de un renglón (solo si hubo diferencia).
+// GoodsReceiptLineRequest — cantidad recibida de un renglón. Null toma su pendiente.
 type GoodsReceiptLineRequest struct {
 	PurchaseOrderLineID string `json:"purchaseOrderLineId"`
 	ReceivedQuantity    *int   `json:"receivedQuantity"`
@@ -333,7 +366,8 @@ type GoodsReceiptLineRequest struct {
 	Serials []string `json:"serials"`
 }
 
-// GoodsReceiptRequest — si Lines viene null se recibe todo lo pendiente.
+// GoodsReceiptRequest — Lines omitido o null recibe todo lo pendiente.
+// Un arreglo recibe únicamente los renglones incluidos.
 type GoodsReceiptRequest struct {
 	PurchaseOrderID string                    `json:"purchaseOrderId"`
 	Lines           []GoodsReceiptLineRequest `json:"lines"`
@@ -449,26 +483,20 @@ func GetGoodsReceipt(orgID, id string) (*GoodsReceipt, error) {
 
 var receivableStatuses = map[string]bool{POPending: true, POWaiting: true, POInProgress: true, POReceivedPartially: true}
 
-// CreateGoodsReceipt — bloquea la orden, autocompleta lo pendiente, no deja
-// recibir de más, suma al stock con un movimiento de entrada por renglón y
-// marca la orden como Recibida o Recibida parcialmente.
+// CreateGoodsReceipt bloquea la orden, registra las cantidades recibidas y
+// actualiza el stock y el estado de la orden en la misma transacción.
 func CreateGoodsReceipt(orgID, userID string, r GoodsReceiptRequest) (*GoodsReceipt, error) {
 	if err := r.validate(); err != nil {
 		return nil, err
 	}
 	var id string
 	err := withTx(func(tx *sql.Tx) error {
-		var status string
-		err := tx.QueryRow(`SELECT status FROM purchase_orders WHERE id = ? AND organization_id = ? FOR UPDATE`,
-			r.PurchaseOrderID, orgID).Scan(&status)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		}
+		order, err := lockPurchaseOrder(tx, orgID, r.PurchaseOrderID)
 		if err != nil {
 			return err
 		}
-		if !receivableStatuses[status] {
-			return Conflict("Una orden con estado %s no puede recibir mercancía.", status)
+		if !receivableStatuses[order.status] {
+			return Conflict("Una orden con estado %s no puede recibir mercancía.", order.status)
 		}
 
 		type poLine struct {
@@ -479,25 +507,34 @@ func CreateGoodsReceipt(orgID, userID string, r GoodsReceiptRequest) (*GoodsRece
 		rows, err := tx.Query(`
 			SELECT l.id, l.product_id, COALESCE(p.name, ''), l.quantity,
 			       COALESCE((SELECT SUM(g.received_quantity) FROM goods_receipt_lines g WHERE g.purchase_order_line_id = l.id), 0),
-			       p.in_stock, p.is_serialized
+			       COALESCE(p.in_stock, 0), COALESCE(p.is_serialized, 0), p.id IS NOT NULL
 			FROM purchase_order_lines l
-			JOIN products p ON p.id = l.product_id
+			LEFT JOIN products p ON p.id = l.product_id AND p.organization_id = ? AND p.deleted_at IS NULL
 			WHERE l.purchase_order_id = ?
 			ORDER BY p.name
-			FOR UPDATE`, r.PurchaseOrderID)
+			FOR UPDATE`, orgID, order.number)
 		if err != nil {
 			return err
 		}
 		lines := []poLine{}
 		for rows.Next() {
 			var l poLine
-			if err := rows.Scan(&l.id, &l.productID, &l.productName, &l.qty, &l.received, &l.stock, &l.serialized); err != nil {
+			var productExists bool
+			if err := rows.Scan(&l.id, &l.productID, &l.productName, &l.qty, &l.received, &l.stock, &l.serialized, &productExists); err != nil {
 				rows.Close()
 				return err
 			}
+			if !productExists {
+				rows.Close()
+				return Conflict("No se puede recibir la orden #%d porque el producto #%s está eliminado o no pertenece a la organización.", order.number, l.productID)
+			}
 			lines = append(lines, l)
 		}
+		err = rows.Err()
 		rows.Close()
+		if err != nil {
+			return err
+		}
 
 		// Recibir "todo lo pendiente" sin renglones no sirve si hay serializados:
 		// cada pieza necesita su IMEI (KAN-137).
@@ -508,8 +545,7 @@ func CreateGoodsReceipt(orgID, userID string, r GoodsReceiptRequest) (*GoodsRece
 				}
 			}
 		}
-		requested := map[string]*int{}
-		serialsOf := map[string][]string{}
+		requested := make(map[string]GoodsReceiptLineRequest, len(r.Lines))
 		if r.Lines != nil {
 			known := map[string]bool{}
 			for _, l := range lines {
@@ -519,15 +555,13 @@ func CreateGoodsReceipt(orgID, userID string, r GoodsReceiptRequest) (*GoodsRece
 				if !known[l.PurchaseOrderLineID] {
 					return Invalid("El renglón %s no pertenece a la orden de compra.", l.PurchaseOrderLineID)
 				}
-				requested[l.PurchaseOrderLineID] = l.ReceivedQuantity
-				serialsOf[l.PurchaseOrderLineID] = l.Serials
-				serialsOf[l.PurchaseOrderLineID] = l.Serials
+				requested[l.PurchaseOrderLineID] = l
 			}
 		}
 
 		now := time.Now().UTC()
 		id, err = insert(tx, `INSERT INTO goods_receipts (organization_id, purchase_order_id, received_by, notes, created_at)
-			VALUES (?,?,?,?,?)`, orgID, r.PurchaseOrderID, userID, trimOrNil(r.Notes), now)
+			VALUES (?,?,?,?,?)`, orgID, order.number, userID, trimOrNil(r.Notes), now)
 		if err != nil {
 			return err
 		}
@@ -538,9 +572,13 @@ func CreateGoodsReceipt(orgID, userID string, r GoodsReceiptRequest) (*GoodsRece
 			if pending <= 0 {
 				continue
 			}
-			qty := pending
-			if v, ok := requested[l.id]; ok && v != nil {
-				qty = *v
+			line, listed := requested[l.id]
+			qty := 0
+			if r.Lines == nil || listed {
+				qty = pending
+				if line.ReceivedQuantity != nil {
+					qty = *line.ReceivedQuantity
+				}
 			}
 			if qty > pending {
 				return Invalid("La cantidad recibida de %s no puede pasar de lo pendiente (%d).", l.productName, pending)
@@ -552,14 +590,14 @@ func CreateGoodsReceipt(orgID, userID string, r GoodsReceiptRequest) (*GoodsRece
 				continue
 			}
 			if l.serialized {
-				serials, err := serialsForQuantity(serialsOf[l.id], qty, l.productName)
+				serials, err := serialsForQuantity(line.Serials, qty, l.productName)
 				if err != nil {
 					return err
 				}
 				if err := insertSerials(tx, orgID, l.productID, serials); err != nil {
 					return err
 				}
-			} else if len(serialsOf[l.id]) > 0 {
+			} else if len(line.Serials) > 0 {
 				return Invalid("%s no es serializado; no lleva IMEI.", l.productName)
 			}
 			receivedAny = true
@@ -575,7 +613,7 @@ func CreateGoodsReceipt(orgID, userID string, r GoodsReceiptRequest) (*GoodsRece
 			if _, err := tx.Exec(`INSERT INTO inventory_movements
 				(organization_id, product_id, type, quantity, previous_stock, current_stock, reason, created_at)
 				VALUES (?,?,'Entry',?,?,?,?,?)`,
-				orgID, l.productID, qty, l.stock, next, fmt.Sprintf("Recepción de orden de compra #%s", r.PurchaseOrderID), now); err != nil {
+				orgID, l.productID, qty, l.stock, next, fmt.Sprintf("Recepción de orden de compra #%d", order.number), now); err != nil {
 				return err
 			}
 		}
@@ -586,7 +624,7 @@ func CreateGoodsReceipt(orgID, userID string, r GoodsReceiptRequest) (*GoodsRece
 		if fully {
 			newStatus = POReceived
 		}
-		_, err = tx.Exec(`UPDATE purchase_orders SET status = ? WHERE id = ?`, newStatus, r.PurchaseOrderID)
+		_, err = tx.Exec(`UPDATE purchase_orders SET status = ? WHERE id = ?`, newStatus, order.number)
 		return err
 	})
 	if err != nil {
