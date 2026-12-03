@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -105,6 +106,9 @@ func (r *ProductRequest) validateCommon() error {
 		if p.v == nil || *p.v < 0 || !has2Decimals(*p.v) {
 			return Invalid("El %s es obligatorio, debe ser 0 o mayor y tener máximo 2 decimales.", p.label)
 		}
+	}
+	if idOrNil(r.BrandID) == nil {
+		return Invalid("La marca es obligatoria.")
 	}
 	if intVal(r.StockWarning) < 0 {
 		return Invalid("El warning de stock debe ser 0 o mayor.")
@@ -393,8 +397,31 @@ func GetProduct(orgID, id string) (*Product, error) {
 	return p, fillProductDetails([]*Product{p}, true)
 }
 
-// cleanSerials quita espacios, rechaza IMEI vacíos y valida que no se repitan.
-// No impone formato (largo o dígitos): cada marca maneja series distintas.
+// maxStock — tope de piezas por captura de stock inicial o movimiento.
+const maxStock = 1_000_000
+
+// serialPattern — IMEI / serie: solo letras y números, sin espacios ni símbolos.
+var serialPattern = regexp.MustCompile(`^[A-Za-z0-9]{1,100}$`)
+
+// imeiLength — un IMEI solo de dígitos tiene exactamente 15 (sin validar Luhn).
+const imeiLength = 15
+
+// validSerial dice si el IMEI / serie tiene formato válido: 1 a 100 caracteres
+// alfanuméricos y, si son todos dígitos, exactamente 15.
+func validSerial(s string) bool {
+	if !serialPattern.MatchString(s) {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return true
+		}
+	}
+	return len(s) == imeiLength
+}
+
+// cleanSerials quita espacios, rechaza IMEI vacíos o con formato inválido
+// (validSerial) y valida que no se repitan.
 func cleanSerials(in []string) ([]string, error) {
 	seen := map[string]bool{}
 	out := []string{}
@@ -402,6 +429,9 @@ func cleanSerials(in []string) ([]string, error) {
 		s = strings.TrimSpace(s)
 		if s == "" {
 			return nil, Invalid("Hay un IMEI / serie vacío; captura todos o quita el campo.")
+		}
+		if !validSerial(s) {
+			return nil, Invalid("El IMEI / serie %s no es válido: solo letras y números (sin espacios ni símbolos) y, si es numérico, de 15 dígitos.", s)
 		}
 		if seen[strings.ToLower(s)] {
 			return nil, Invalid("El IMEI / serie %s está repetido.", s)
@@ -456,8 +486,8 @@ func CreateProduct(orgID string, r ProductRequest) (*Product, error) {
 		return nil, err
 	}
 	inStock := intVal(r.InStock)
-	if inStock < 0 {
-		return nil, Invalid("El stock inicial debe ser 0 o mayor.")
+	if inStock < 0 || inStock > maxStock {
+		return nil, Invalid("El stock inicial debe estar entre 0 y 1,000,000 piezas.")
 	}
 	serialized := r.IsSerialized != nil && *r.IsSerialized
 	serials, err := cleanSerials(r.SerialNumbers)

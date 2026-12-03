@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"log"
+	"net/url"
 	"strings"
 
 	"hook-repair/db"
@@ -33,6 +34,8 @@ type Organization struct {
 	Phones    []Phone `json:"phones"` // todos los teléfonos (KAN-101); phone1/phone2 son los dos primeros
 	Address   Address `json:"address"`
 	Employees int     `json:"employees"`
+	// IsPlatform — es la organización de plataforma: no se puede desactivar (KAN-157).
+	IsPlatform bool `json:"isPlatform"`
 }
 
 // SaveOrganizationRequest — cuerpo para crear/editar una organización.
@@ -71,8 +74,15 @@ func (r *SaveOrganizationRequest) normalize() error {
 	}
 	// phone1 / phone2 se mantienen iguales a los dos primeros números.
 	r.Phone1, r.Phone2 = legacyPhones(r.phones)
+	r.Website = strings.TrimSpace(r.Website)
 	if runeLen(r.Website) > 500 {
 		return Invalid("La página web no puede pasar de 500 caracteres.")
+	}
+	if r.Website != "" {
+		u, err := url.Parse(r.Website)
+		if err != nil || !u.IsAbs() || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return Invalid("La página web debe ser una URL http o https válida (ej. https://ejemplo.com).")
+		}
 	}
 	if r.Address == nil {
 		r.Address = &Address{}
@@ -98,14 +108,14 @@ func (r *SaveOrganizationRequest) normalize() error {
 
 const orgEmployeeCount = `(SELECT COUNT(*) FROM users u WHERE u.organization_id = o.id AND u.deleted_at IS NULL)`
 const orgColumns = `o.id, o.name, o.email, o.website, o.active, o.phone1, o.phone2,
-	       o.address, o.neighborhood, o.city, o.state, o.post_code, o.country, ` + orgEmployeeCount
+	       o.address, o.neighborhood, o.city, o.state, o.post_code, o.country, ` + orgEmployeeCount + `, o.is_platform`
 const orgFrom = `organizations o`
 const orgSelect = "SELECT " + orgColumns + " FROM " + orgFrom
 
 func scanOrganization(sc interface{ Scan(...any) error }) (*Organization, error) {
 	var o Organization
 	var website, p1, p2, a, nb, c, s, pc, co sql.NullString
-	if err := sc.Scan(&o.ID, &o.Name, &o.Email, &website, &o.Active, &p1, &p2, &a, &nb, &c, &s, &pc, &co, &o.Employees); err != nil {
+	if err := sc.Scan(&o.ID, &o.Name, &o.Email, &website, &o.Active, &p1, &p2, &a, &nb, &c, &s, &pc, &co, &o.Employees, &o.IsPlatform); err != nil {
 		return nil, err
 	}
 	o.Website, o.Phone1, o.Phone2 = strOrEmpty(website), strOrEmpty(p1), strOrEmpty(p2)
@@ -159,6 +169,9 @@ func GetOrganization(id string) (*Organization, error) {
 // CreateOrganization crea la organización y sus roles por defecto.
 func CreateOrganization(r SaveOrganizationRequest) (*Organization, error) {
 	if err := r.normalize(); err != nil {
+		return nil, err
+	}
+	if err := orgNameOrEmailTaken(r.Name, r.Email, ""); err != nil {
 		return nil, err
 	}
 	active := true
@@ -329,6 +342,9 @@ func UpdateOrganization(id string, r SaveOrganizationRequest) (*Organization, er
 	if _, err := GetOrganization(id); err != nil {
 		return nil, err
 	}
+	if err := orgNameOrEmailTaken(r.Name, r.Email, id); err != nil {
+		return nil, err
+	}
 	err := withTx(func(tx *sql.Tx) error {
 		if _, err := tx.Exec(`UPDATE organizations SET
 			name=?, email=?, website=?, phone1=?, phone2=?,
@@ -348,8 +364,12 @@ func UpdateOrganization(id string, r SaveOrganizationRequest) (*Organization, er
 
 // SetOrganizationStatus activa o desactiva una organización.
 func SetOrganizationStatus(id string, active bool) (*Organization, error) {
-	if _, err := GetOrganization(id); err != nil {
+	org, err := GetOrganization(id)
+	if err != nil {
 		return nil, err
+	}
+	if org.IsPlatform && !active {
+		return nil, Forbidden("No se puede desactivar la organización de plataforma.")
 	}
 	if _, err := db.DB.Exec(`UPDATE organizations SET active=? WHERE id=?`, active, id); err != nil {
 		return nil, err

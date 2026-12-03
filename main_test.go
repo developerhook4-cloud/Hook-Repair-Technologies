@@ -125,6 +125,17 @@ func app(t *testing.T) *testApp {
 }
 
 // unique devuelve un sufijo distinto en cada llamada (emails y nombres únicos).
+// letters pasa los dígitos de un identificador a letras: los nombres de personas
+// solo admiten letras (KAN-160).
+func letters(id string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' {
+			return 'a' + (r - '0')
+		}
+		return r
+	}, id)
+}
+
 func unique() string {
 	uniqMu.Lock()
 	defer uniqMu.Unlock()
@@ -221,8 +232,19 @@ func newShop(t *testing.T) *shop {
 	var org models.Organization
 	r.decode(t, &org)
 	email := "admin" + u + "@ejemplo.com"
+	// El rol es obligatorio al crear usuarios: el primero lleva el Administrador del taller.
+	rr := a.do(plat, "GET", "/api/organizations/"+org.ID+"/roles", nil)
+	expect(t, "roles del taller", rr, http.StatusOK)
+	var orgRoles models.Page[models.Role]
+	rr.decode(t, &orgRoles)
+	adminRoleID := ""
+	for _, ro := range orgRoles.Items {
+		if ro.Name == "Administrador" {
+			adminRoleID = ro.ID
+		}
+	}
 	expect(t, "crear administrador del taller",
-		a.do(plat, "POST", "/api/organizations/"+org.ID+"/users", map[string]any{"name": "Admin " + u, "email": email, "password": testPassword}),
+		a.do(plat, "POST", "/api/organizations/"+org.ID+"/users", map[string]any{"name": "Admin " + letters(u), "email": email, "password": testPassword, "roleId": adminRoleID}),
 		http.StatusNoContent)
 	s := &shop{app: a, OrgID: org.ID, Email: email, Admin: a.login(t, email, testPassword)}
 	s.loadRoles(t)
@@ -259,7 +281,7 @@ func (s *shop) newUser(t *testing.T, roleID string) (id, email string, cookie *h
 	t.Helper()
 	u := unique()
 	email = "user" + u + "@ejemplo.com"
-	r := s.app.do(s.Admin, "POST", s.path("/users"), map[string]any{"name": "Usuario " + u, "email": email, "password": testPassword, "roleId": roleID})
+	r := s.app.do(s.Admin, "POST", s.path("/users"), map[string]any{"name": "Usuario " + letters(u), "email": email, "password": testPassword, "roleId": roleID})
 	expect(t, "crear usuario", r, http.StatusCreated)
 	var out models.User
 	r.decode(t, &out)

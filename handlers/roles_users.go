@@ -145,6 +145,10 @@ func UpdateUser(c *gin.Context) {
 		problem(c, http.StatusBadRequest, "Invalid user", "No puedes desactivar tu propio usuario.")
 		return
 	}
+	// Cambiar "active" por este PUT pide el mismo permiso que el PATCH .../status.
+	if !requireActiveChangePermission(c, orgOf(c), id, in.Active, models.DeleteUsers) {
+		return
+	}
 	u, err := models.UpdateUser(currentUser(c), orgOf(c), id, in)
 	if err != nil {
 		respondError(c, err, "user")
@@ -163,6 +167,26 @@ func UpdateUser(c *gin.Context) {
 		keepSession(c, id)
 	}
 	c.JSON(http.StatusOK, u)
+}
+
+// requireActiveChangePermission responde 403 si la petición cambia el estado
+// (active) del usuario y quien actúa no tiene el permiso `permission` (el mismo
+// que pide el PATCH .../status). Si manda el estado que ya tiene, no cambia nada
+// y no se exige. Devuelve false cuando ya respondió.
+func requireActiveChangePermission(c *gin.Context, orgID, userID string, active *bool, permission string) bool {
+	if active == nil {
+		return true
+	}
+	current, err := models.GetUser(orgID, userID)
+	if err != nil {
+		respondError(c, err, "user")
+		return false
+	}
+	if *active != current.Active && !currentUser(c).Can(permission) {
+		problem(c, http.StatusForbidden, "Forbidden", "No tienes permiso para activar o desactivar usuarios.")
+		return false
+	}
+	return true
 }
 
 // UpdateUserStatus — PATCH /:id/status

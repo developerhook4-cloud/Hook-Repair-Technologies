@@ -91,7 +91,7 @@ func TestTelefonos_ClienteVariosTelefonos(t *testing.T) {
 	var c models.Client
 	a.do(s.Admin, "GET", s.path("/clients/"+cid), nil).decode(t, &c)
 	if len(c.Phones) != 3 || c.Phones[0] != (models.Phone{Kind: "fijo", Number: "6623334444", IsPrimary: true}) ||
-		c.Phones[1].Number != "6621112222" || c.Phones[2] != (models.Phone{Kind: "whatsapp", Number: "+526625556666"}) {
+		c.Phones[1].Number != "6621112222" || c.Phones[2] != (models.Phone{Kind: "whatsapp", Number: "6625556666"}) {
 		t.Fatalf("teléfonos del cliente: %+v", c.Phones)
 	}
 	if c.Phone1 != "6623334444" || c.Phone2 == nil || *c.Phone2 != "6621112222" {
@@ -140,7 +140,7 @@ func TestTelefonos_ValidacionesCliente(t *testing.T) {
 	post("sin teléfonos", map[string]any{}, http.StatusBadRequest)
 	many := []phoneBody{}
 	for i := 0; i < 11; i++ {
-		many = append(many, ph("celular", "662100000"+string(rune('0'+i%10))+string(rune('0'+i/10)), false))
+		many = append(many, ph("celular", "66210000"+string(rune('0'+i%10))+string(rune('0'+i/10)), false))
 	}
 	post("11 teléfonos", map[string]any{"phones": many}, http.StatusBadRequest)
 	post("10 teléfonos", map[string]any{"phones": many[:10]}, http.StatusOK)

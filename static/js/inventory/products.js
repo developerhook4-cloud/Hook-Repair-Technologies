@@ -182,8 +182,9 @@
                 ${num('P. General ($)', 'generalSalePrice', editing ? p.generalSalePrice : 0)}
                 ${num('P. Distrib. ($)', 'distributorSalePrice', editing ? p.distributorSalePrice : 0)}
               </div>
+              <p data-price-warning class="label-small field__hint" role="status" hidden>Aviso: el precio de venta es menor al costo; se perderá dinero en cada venta.</p>
               <div class="product-form__trio">
-                ${num(editing ? 'Stock actual' : 'Stock Inicial', 'inStock', editing ? p.inStock : 0, editing ? 'disabled title="El stock cambia con los movimientos de inventario"' : '')}
+                ${num(editing ? 'Stock actual' : 'Stock Inicial', 'inStock', editing ? p.inStock : 0, editing ? 'disabled title="El stock cambia con los movimientos de inventario"' : 'max="1000000"')}
                 ${num('Warning Stock', 'stockWarning', editing ? p.stockWarning : 0)}
                 ${num('P. Reorden', 'minimumReorderPoint', editing ? p.minimumReorderPoint : 0)}
               </div>
@@ -212,7 +213,17 @@
     let serials = (p.serialNumbers || []).slice();
 
     const valid = () => form.querySelector('[name=name]').value.trim() !== '' && !!cur.categoryId && !!cur.brandId;
-    const sync = () => (save.disabled = !valid());
+    // Aviso no bloqueante: precio general o distribuidor por debajo del costo.
+    const priceWarning = m.el.querySelector('[data-price-warning]');
+    const paintPriceWarning = () => {
+      const n = (name) => Number(form.querySelector(`[name=${name}]`).value);
+      const cost = n('price');
+      priceWarning.hidden = !(n('generalSalePrice') < cost || n('distributorSalePrice') < cost);
+    };
+    const sync = () => {
+      save.disabled = !valid();
+      paintPriceWarning();
+    };
 
     const brandModels = () => models.filter((x) => !cur.brandId || x.brandId === cur.brandId);
     function paintCompatible() {
@@ -317,7 +328,7 @@
             { name: 'phone1', label: 'Teléfono', placeholder: '662 481 9204', required: true, phone: true },
             { name: 'email', label: 'Email', type: 'email', placeholder: 'ejemplo@proveedor.com', required: true },
           ],
-          validate: (v) => (!ui.isPhone(v.phone1) ? 'El teléfono solo puede tener números (máximo 15 dígitos).' : !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email) ? 'El email no es válido.' : ''),
+          validate: (v) => (!ui.isPhone(v.phone1) ? 'El teléfono debe tener exactamente 10 dígitos.' : !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email) ? 'El email no es válido.' : ''),
           save: async (v) => ({ id: (await Hook.post(Hook.org('suppliers'), v)).id, name: v.name, active: true }),
           onCreated: (rec) => {
             suppliers.push(rec);

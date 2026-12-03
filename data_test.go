@@ -22,9 +22,14 @@ func (s *shop) create(t *testing.T, path string, body any) string {
 	return out.ID
 }
 
-// productBody arma un producto válido; extra pisa o agrega campos.
-func productBody(extra map[string]any) map[string]any {
+// productBody arma un producto válido (con una marca nueva: es obligatoria,
+// KAN-160); extra pisa o agrega campos.
+func (s *shop) productBody(t *testing.T, extra map[string]any) map[string]any {
+	t.Helper()
 	b := map[string]any{"name": "Producto " + unique(), "price": 10, "generalSalePrice": 20, "distributorSalePrice": 15, "inStock": 0}
+	if _, ok := extra["brandId"]; !ok {
+		b["brandId"] = s.create(t, "/brands", map[string]any{"name": "Marca " + unique()})
+	}
 	for k, v := range extra {
 		b[k] = v
 	}
@@ -33,7 +38,7 @@ func productBody(extra map[string]any) map[string]any {
 
 func (s *shop) newProduct(t *testing.T, extra map[string]any) string {
 	t.Helper()
-	return s.create(t, "/products", productBody(extra))
+	return s.create(t, "/products", s.productBody(t, extra))
 }
 
 func (s *shop) getProduct(t *testing.T, id string) models.Product {
@@ -88,12 +93,12 @@ func TestBajaLogica_EditarConReferenciaBorradaNombraElCampo(t *testing.T) {
 		svc := s.create(t, "/services", map[string]any{"name": "Servicio " + unique(), "retailPrice": 1, "publicPrice": 1, "distributorPrice": 1})
 		expect(t, "borrar "+field, a.do(s.Admin, "DELETE", s.path("/"+kinds[field]+"/"+id), nil), http.StatusOK)
 
-		r := a.do(s.Admin, "PUT", s.path("/products/"+pid), productBody(map[string]any{keys[field]: id}))
+		r := a.do(s.Admin, "PUT", s.path("/products/"+pid), s.productBody(t, map[string]any{keys[field]: id}))
 		expect(t, "editar producto con "+field+" borrado", r, http.StatusBadRequest)
 		if !strings.Contains(r.String(), field) {
 			t.Errorf("el mensaje del producto debería nombrar %q: %s", field, r)
 		}
-		expect(t, "crear producto con "+field+" borrado", a.do(s.Admin, "POST", s.path("/products"), productBody(map[string]any{keys[field]: id})), http.StatusBadRequest)
+		expect(t, "crear producto con "+field+" borrado", a.do(s.Admin, "POST", s.path("/products"), s.productBody(t, map[string]any{keys[field]: id})), http.StatusBadRequest)
 
 		if field == "proveedor" {
 			continue // los servicios no llevan proveedor
@@ -115,7 +120,7 @@ func TestBajaLogica_ModeloBorradoEnProducto(t *testing.T) {
 	model := s.create(t, "/models", map[string]any{"name": "Modelo " + unique(), "brandId": brand})
 	pid := s.newProduct(t, map[string]any{"brandId": brand, "modelIds": []string{model}})
 	expect(t, "borrar modelo", a.do(s.Admin, "DELETE", s.path("/models/"+model), nil), http.StatusOK)
-	r := a.do(s.Admin, "PUT", s.path("/products/"+pid), productBody(map[string]any{"brandId": brand, "modelIds": []string{model}}))
+	r := a.do(s.Admin, "PUT", s.path("/products/"+pid), s.productBody(t, map[string]any{"brandId": brand, "modelIds": []string{model}}))
 	expect(t, "editar producto con modelo borrado", r, http.StatusBadRequest)
 	if !strings.Contains(r.String(), "modelo") {
 		t.Errorf("el mensaje debería nombrar el modelo: %s", r)
@@ -150,11 +155,11 @@ func TestValidaciones_OrganizacionLargosYTelefono(t *testing.T) {
 
 	// Teléfono con separadores: se guarda solo con dígitos.
 	r := a.do(plat, "PUT", "/api/organizations/"+s.OrgID, base(map[string]any{
-		"name": "Org " + u + "b", "phone1": "662-123-4567", "phone2": "+52 (662) 123 45.67"}))
+		"name": "Org " + u + "b", "phone1": "662-123-4567", "phone2": "+52 (662) 765 43.21"}))
 	expect(t, "editar organización con teléfono con guiones", r, http.StatusOK)
 	var org models.Organization
 	r.decode(t, &org)
-	if org.Phone1 != "6621234567" || org.Phone2 != "+526621234567" {
+	if org.Phone1 != "6621234567" || org.Phone2 != "6627654321" {
 		t.Errorf("teléfonos normalizados: %q y %q", org.Phone1, org.Phone2)
 	}
 	expect(t, "teléfono con + a la mitad", a.do(plat, "PUT", "/api/organizations/"+s.OrgID, base(map[string]any{"phone1": "662+123"})), http.StatusBadRequest)
@@ -181,9 +186,11 @@ func TestValidaciones_TelefonoYLargosEnClientesYProveedores(t *testing.T) {
 	if sp.Phone1 != "6621234567" || sp.Phone2 == nil || *sp.Phone2 != "6620001111" {
 		t.Errorf("teléfonos del proveedor: %q %v", sp.Phone1, sp.Phone2)
 	}
-	// 15 dígitos con "+" y separadores: cabe en la columna solo si se limpia.
-	expect(t, "proveedor con teléfono de 15 dígitos y separadores", a.do(s.Admin, "PUT", s.path("/suppliers/"+sid),
-		map[string]any{"name": "Prov " + unique(), "phone1": "+1 (234) 567-8901-2345", "email": "q" + unique() + "@ejemplo.com"}), http.StatusOK)
+	// Con "+52" y separadores: se limpia a 10 dígitos; de 15 dígitos ya no cabe (KAN-160).
+	expect(t, "proveedor con +52 y separadores", a.do(s.Admin, "PUT", s.path("/suppliers/"+sid),
+		map[string]any{"name": "Prov " + unique(), "phone1": "+52 (662) 123-4567", "email": "q" + unique() + "@ejemplo.com"}), http.StatusOK)
+	expect(t, "proveedor con teléfono de 15 dígitos", a.do(s.Admin, "PUT", s.path("/suppliers/"+sid),
+		map[string]any{"name": "Prov " + unique(), "phone1": "+1 (234) 567-8901-2345", "email": "q" + unique() + "@ejemplo.com"}), http.StatusBadRequest)
 	expect(t, "categoría con ícono largo", a.do(s.Admin, "POST", s.path("/categories"),
 		map[string]any{"name": "Cat " + unique(), "icon": strings.Repeat("i", 101)}), http.StatusBadRequest)
 }
@@ -265,9 +272,12 @@ func TestValidaciones_BajaLogicaOcultaNombresEnLecturas(t *testing.T) {
 	if sv.BrandName != "" || sv.CategoryName != "" || sv.ModelName != "" || sv.BrandID != nil {
 		t.Errorf("el servicio no debe mostrar referencias borradas: %+v", sv)
 	}
-	// El producto se puede volver a guardar tal como lo devuelve la lectura.
-	expect(t, "guardar producto sin las referencias borradas", a.do(s.Admin, "PUT", s.path("/products/"+pid),
-		productBody(map[string]any{"brandId": p.BrandID, "categoryId": p.CategoryID})), http.StatusOK)
+	// Sin la marca borrada ya no se puede guardar tal cual (la marca es obligatoria,
+	// KAN-160): hay que elegir otra; con una marca vigente sí se guarda.
+	expect(t, "guardar producto sin marca", a.do(s.Admin, "PUT", s.path("/products/"+pid),
+		s.productBody(t, map[string]any{"brandId": p.BrandID, "categoryId": p.CategoryID})), http.StatusBadRequest)
+	expect(t, "guardar producto con otra marca", a.do(s.Admin, "PUT", s.path("/products/"+pid),
+		s.productBody(t, map[string]any{"categoryId": p.CategoryID})), http.StatusOK)
 }
 
 func TestValidaciones_NoDesactivarseConPUT(t *testing.T) {
@@ -316,9 +326,9 @@ func TestSerializados_StockCeroNoGuardaIMEI(t *testing.T) {
 	a := s.app
 	imei := "IMEI" + unique()
 	expect(t, "stock 0 con 1 IMEI", a.do(s.Admin, "POST", s.path("/products"),
-		productBody(map[string]any{"isSerialized": true, "inStock": 0, "serialNumbers": []string{imei}})), http.StatusBadRequest)
+		s.productBody(t, map[string]any{"isSerialized": true, "inStock": 0, "serialNumbers": []string{imei}})), http.StatusBadRequest)
 	expect(t, "stock 2 con 1 IMEI", a.do(s.Admin, "POST", s.path("/products"),
-		productBody(map[string]any{"isSerialized": true, "inStock": 2, "serialNumbers": []string{imei}})), http.StatusBadRequest)
+		s.productBody(t, map[string]any{"isSerialized": true, "inStock": 2, "serialNumbers": []string{imei}})), http.StatusBadRequest)
 	// Stock 0 sin IMEI y stock 2 con 2 IMEI sí.
 	pid := s.newProduct(t, map[string]any{"isSerialized": true, "inStock": 0})
 	if p := s.getProduct(t, pid); len(p.SerialNumbers) != 0 || p.InStock != 0 {
@@ -454,7 +464,7 @@ func TestSerializados_BorrarProductoLiberaIMEI(t *testing.T) {
 	a := s.app
 	imei := "IMEI" + unique()
 	mk := func() resp {
-		return a.do(s.Admin, "POST", s.path("/products"), productBody(map[string]any{"isSerialized": true, "inStock": 1, "serialNumbers": []string{imei}}))
+		return a.do(s.Admin, "POST", s.path("/products"), s.productBody(t, map[string]any{"isSerialized": true, "inStock": 1, "serialNumbers": []string{imei}}))
 	}
 	first := mk()
 	expect(t, "crear producto con IMEI", first, http.StatusCreated)
@@ -512,7 +522,7 @@ func TestPlataformaAsignaRolAUsuariosDeOrganizacion(t *testing.T) {
 		return ""
 	}
 
-	// Con roleId queda con ese rol; sin roleId, Administrador.
+	// Con roleId queda con ese rol; sin roleId se rechaza (KAN-156).
 	email := "cajero" + unique() + "@ejemplo.com"
 	expect(t, "crear usuario con rol Cajero", a.do(plat, "POST", orgUsers,
 		map[string]any{"name": "Caja", "email": email, "password": testPassword, "roleId": s.roles["Cajero"].ID}), http.StatusNoContent)
@@ -521,9 +531,9 @@ func TestPlataformaAsignaRolAUsuariosDeOrganizacion(t *testing.T) {
 	}
 	email2 := "sinrol" + unique() + "@ejemplo.com"
 	expect(t, "crear usuario sin rol", a.do(plat, "POST", orgUsers,
-		map[string]any{"name": "Sin rol", "email": email2, "password": testPassword}), http.StatusNoContent)
-	if got := roleOf(email2); got != "Administrador" {
-		t.Errorf("sin roleId debería ser Administrador y es %q", got)
+		map[string]any{"name": "Sin rol", "email": email2, "password": testPassword}), http.StatusBadRequest)
+	if got := roleOf(email2); got != "" {
+		t.Errorf("sin roleId no debe crear el usuario y quedó con rol %q", got)
 	}
 
 	// Un rol de otra organización o inválido se rechaza con 400.

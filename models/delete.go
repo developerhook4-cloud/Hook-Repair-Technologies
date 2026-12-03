@@ -140,7 +140,7 @@ func DeleteRole(actor *SessionUser, orgID, roleID string) error {
 	if err != nil {
 		return err
 	}
-	if err := ensureCanTouchRole(actor, orgID, role); err != nil {
+	if err := ensureCanModifyRole(actor, orgID, role); err != nil {
 		return err
 	}
 	var users int
@@ -242,47 +242,51 @@ func ValidatePassword(p string) error {
 
 var phoneChars = regexp.MustCompile(`^[0-9+\-\s().]+$`)
 
-// validPhone — solo números (se permiten +, espacios, guiones y paréntesis) y
-// como máximo 15 dígitos (largo máximo internacional).
-func validPhone(label, phone string, required bool) error {
+// phoneLength — dígitos de un teléfono mexicano sin lada de país.
+const phoneLength = 10
+
+// phoneDigits valida el teléfono y devuelve sus 10 dígitos. Se permiten +,
+// espacios, guiones, puntos y paréntesis al escribirlo; el prefijo +52 o 52
+// (12 dígitos en total) se quita. Cualquier otro largo es error.
+func phoneDigits(label, phone string, required bool) (string, error) {
 	phone = strings.TrimSpace(phone)
 	if phone == "" {
 		if required {
-			return Invalid("El %s es obligatorio.", label)
+			return "", Invalid("El %s es obligatorio.", label)
 		}
-		return nil
+		return "", nil
 	}
 	if !phoneChars.MatchString(phone) || strings.Contains(phone[1:], "+") {
-		return Invalid("El %s solo puede tener números (el + solo va al inicio).", label)
-	}
-	digits := 0
-	for _, r := range phone {
-		if r >= '0' && r <= '9' {
-			digits++
-		}
-	}
-	if digits == 0 || digits > 15 {
-		return Invalid("El %s debe tener entre 1 y 15 dígitos.", label)
-	}
-	return nil
-}
-
-// normalizePhone valida el teléfono (validPhone) y lo deja solo con dígitos,
-// con "+" al inicio si lo traía: "(662) 123-4567" → "6621234567". Así siempre
-// cabe en las columnas phone1 / phone2 (máximo 16 caracteres) y se guarda igual
-// sin importar cómo lo escribió quien lo capturó (KAN-145).
-func normalizePhone(label, phone string, required bool) (string, error) {
-	phone = strings.TrimSpace(phone)
-	if err := validPhone(label, phone, required); err != nil {
-		return "", err
+		return "", Invalid("El %s solo puede tener números (el + solo va al inicio).", label)
 	}
 	var b strings.Builder
-	for i, r := range phone {
-		if (r >= '0' && r <= '9') || (i == 0 && r == '+') {
+	for _, r := range phone {
+		if r >= '0' && r <= '9' {
 			b.WriteRune(r)
 		}
 	}
-	return b.String(), nil
+	digits := b.String()
+	if len(digits) == phoneLength+2 && strings.HasPrefix(digits, "52") {
+		digits = digits[2:]
+	}
+	if len(digits) != phoneLength {
+		return "", Invalid("El %s debe tener exactamente 10 dígitos.", label)
+	}
+	return digits, nil
+}
+
+// validPhone — solo números (se permiten +, espacios, guiones y paréntesis) y
+// exactamente 10 dígitos; acepta el prefijo +52 / 52.
+func validPhone(label, phone string, required bool) error {
+	_, err := phoneDigits(label, phone, required)
+	return err
+}
+
+// normalizePhone valida el teléfono (phoneDigits) y lo deja solo con sus 10
+// dígitos, sin lada de país: "+52 (662) 123-4567" → "6621234567". Se guarda
+// igual sin importar cómo lo escribió quien lo capturó (KAN-145, KAN-160).
+func normalizePhone(label, phone string, required bool) (string, error) {
+	return phoneDigits(label, phone, required)
 }
 
 // rfcPattern — RFC de persona moral (12) o física (13), formato del SAT.

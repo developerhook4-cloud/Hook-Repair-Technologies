@@ -149,7 +149,7 @@
       <div class="org-detail__footer">
         <div class="org-detail__actions">
           ${canUpdate ? `<button type="button" data-edit-org class="btn btn--light btn--lg btn--block">Modificar</button>` : ''}
-          ${canDelete ? `<button type="button" data-toggle-org class="btn btn--primary-dark btn--lg btn--block">${o.active ? 'Desactivar' : 'Activar'}</button>` : ''}
+          ${canDelete && !o.isPlatform ? `<button type="button" data-toggle-org class="btn btn--primary-dark btn--lg btn--block">${o.active ? 'Desactivar' : 'Activar'}</button>` : ''}
         </div>
       </div>`;
     renderUsers();
@@ -240,6 +240,7 @@
         name: [ui.rules.required,ui.rules.organizationName],
         email: [ui.rules.required, ui.rules.email],
         postCode: [ui.rules.pattern(/^[0-9]+$/)],
+        website: [ui.rules.url],
       },
       (ok) => {
         formOk = ok;
@@ -298,7 +299,7 @@
     if (editing && !roleItems.some((r) => r.id === user.roleId)) {
       roleItems.push({ id: user.roleId, name: user.roleName });
     }
-    // Por defecto "Administrador" (lo mismo que asigna el servidor si no llega rol).
+    // Preselecciona "Administrador" por comodidad; el servidor exige siempre un roleId.
     let roleId = editing
       ? user.roleId
       : (roleItems.find((r) => String(r.name).toLowerCase() === 'administrador') || roleItems[0] || {}).id;
