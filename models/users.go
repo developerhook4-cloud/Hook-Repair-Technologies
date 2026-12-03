@@ -261,12 +261,25 @@ type UpdateProfileRequest struct {
 	NewPassword *string `json:"newPassword"`
 }
 
-// UpdateProfile cambia nombre, email y (si viene) la contraseña del usuario con sesión.
+// ErrWrongPassword — la contraseña actual que mandó el usuario no coincide. Es un
+// ValidationError (400) pero identificable con errors.Is: el handler la cuenta
+// en el limitador de intentos (KAN-165).
+var ErrWrongPassword error = &ValidationError{Msg: "La contraseña actual es incorrecta."}
+
+// maxProfileNameLen — largo máximo del nombre (la columna es VARCHAR(150)).
+const maxProfileNameLen = 150
+
+// UpdateProfile cambia nombre, email y (si viene) la contraseña del usuario con
+// sesión. Cambiar el email o la contraseña exige la contraseña actual y sube la
+// versión de sesiones (las demás sesiones caen; el handler conserva la actual).
 func UpdateProfile(userID string, r UpdateProfileRequest) error {
 	name := strings.TrimSpace(r.Name)
 	email := strings.ToLower(strings.TrimSpace(r.Email))
 	if name == "" || email == "" || !IsEmail(email) {
 		return Invalid("Nombre y un email válido son obligatorios.")
+	}
+	if runeLen(name) > maxProfileNameLen {
+		return Invalid("El nombre no puede tener más de %d caracteres.", maxProfileNameLen)
 	}
 	var currentEmail, hash string
 	var active bool
@@ -278,7 +291,22 @@ func UpdateProfile(userID string, r UpdateProfileRequest) error {
 	if err != nil {
 		return err
 	}
-	if currentEmail != email {
+	emailChanged := currentEmail != email
+	newPassword := r.NewPassword != nil && strings.TrimSpace(*r.NewPassword) != ""
+	// Cambiar email o contraseña exige la contraseña actual (antes de revelar si
+	// el correo nuevo ya existe).
+	if emailChanged || newPassword {
+		if r.OldPassword == nil || strings.TrimSpace(*r.OldPassword) == "" {
+			if newPassword {
+				return Invalid("Debes ingresar tu contraseña actual para poder cambiarla.")
+			}
+			return Invalid("Debes ingresar tu contraseña actual para cambiar el correo electrónico.")
+		}
+		if !CheckPassword(*r.OldPassword, hash) {
+			return ErrWrongPassword
+		}
+	}
+	if emailChanged {
 		if taken, err := emailTaken(email, userID); err != nil {
 			return err
 		} else if taken {
@@ -286,24 +314,16 @@ func UpdateProfile(userID string, r UpdateProfileRequest) error {
 		}
 	}
 	newHash := hash
-	passwordChanged := false
-	if r.NewPassword != nil && strings.TrimSpace(*r.NewPassword) != "" {
-		if r.OldPassword == nil || strings.TrimSpace(*r.OldPassword) == "" {
-			return Invalid("Debes ingresar tu contraseña actual para poder cambiarla.")
-		}
-		if !CheckPassword(*r.OldPassword, hash) {
-			return Invalid("La contraseña actual es incorrecta.")
-		}
+	if newPassword {
 		if err := ValidatePassword(*r.NewPassword); err != nil {
 			return err
 		}
 		if newHash, err = HashPassword(*r.NewPassword); err != nil {
 			return err
 		}
-		passwordChanged = true
 	}
-	if passwordChanged {
-		// Cambiar la contraseña invalida las demás sesiones (KAN-143). El handler
+	if emailChanged || newPassword {
+		// Cambiar el email o la contraseña invalida las demás sesiones (KAN-143). El handler
 		// vuelve a guardar la sesión actual con la versión nueva.
 		_, err = db.DB.Exec(`UPDATE users SET name=?, email=?, password_hash=?, session_version=session_version+1 WHERE id=?`, name, email, newHash, userID)
 		return err
