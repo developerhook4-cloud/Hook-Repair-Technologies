@@ -240,6 +240,7 @@
         name: [ui.rules.required,ui.rules.organizationName],
         email: [ui.rules.required, ui.rules.email],
         postCode: [ui.rules.pattern(/^[0-9]+$/)],
+        website: [ui.rules.url],
       },
       (ok) => {
         formOk = ok;

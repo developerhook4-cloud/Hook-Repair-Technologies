@@ -94,16 +94,20 @@ func (r *SaveServiceRequest) validate(orgID string) error {
 		label string
 		v     *float64
 	}{{"precio", r.RetailPrice}, {"precio público", r.PublicPrice}, {"precio distribuidor", r.DistributorPrice}} {
-		if p.v == nil || *p.v < 0 || *p.v > 999999999 {
-			return Invalid("El %s es obligatorio y debe ser 0 o mayor.", p.label)
+		if p.v == nil || *p.v < 0 || *p.v > maxServicePrice || !has2Decimals(*p.v) {
+			return Invalid("El %s debe estar entre 0 y 999,999,999.99 con máximo 2 decimales.", p.label)
 		}
 	}
 	// Cada mensaje nombra el campo que falla (KAN-94).
 	if id := idOrNil(r.CategoryID); id != nil {
-		if _, err := GetCategory(orgID, id.(string)); errors.Is(err, ErrNotFound) {
+		cat, err := GetCategory(orgID, id.(string))
+		if errors.Is(err, ErrNotFound) {
 			return Invalid("La categoría seleccionada ya no existe; elige otra.")
 		} else if err != nil {
 			return err
+		}
+		if !cat.Active {
+			return Invalid("La categoría seleccionada está inactiva; elige otra.")
 		}
 	}
 	if id := idOrNil(r.BrandID); id != nil {
@@ -128,6 +132,9 @@ func CreateService(orgID string, r SaveServiceRequest) (*Service, error) {
 	if err := r.validate(orgID); err != nil {
 		return nil, err
 	}
+	if err := serviceNameTaken(orgID, r.Name, ""); err != nil {
+		return nil, err
+	}
 	id, err := insert(db.DB, `INSERT INTO repair_services
 		(organization_id, name, description, category_id, brand_id, model_id, retail_price, public_price, distributor_price, active)
 		VALUES (?,?,?,?,?,?,?,?,?,1)`,
@@ -144,6 +151,9 @@ func UpdateService(orgID, id string, r SaveServiceRequest) (*Service, error) {
 	if err := r.validate(orgID); err != nil {
 		return nil, err
 	}
+	if err := serviceNameTaken(orgID, r.Name, id); err != nil {
+		return nil, err
+	}
 	res, err := db.DB.Exec(`UPDATE repair_services SET
 			name=?, description=?, category_id=?, brand_id=?, model_id=?,
 			retail_price=?, public_price=?, distributor_price=?
@@ -157,4 +167,23 @@ func UpdateService(orgID, id string, r SaveServiceRequest) (*Service, error) {
 		return nil, ErrNotFound
 	}
 	return GetService(orgID, id)
+}
+
+// maxServicePrice — tope de los precios de un servicio (999,999,999.99).
+const maxServicePrice = 999999999.99
+
+// serviceNameTaken da 409 si otro servicio vivo de la organización ya tiene ese
+// nombre (la colación _ci ignora mayúsculas y acentos).
+func serviceNameTaken(orgID, name, exceptID string) error {
+	var exists bool
+	err := db.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM repair_services
+		WHERE organization_id = ? AND name = ? AND deleted_at IS NULL AND (? = '' OR id <> ?))`,
+		orgID, name, exceptID, exceptID).Scan(&exists)
+	if err != nil {
+		return err
+	}
+	if exists {
+		return Conflict("Ya existe un servicio con ese nombre.")
+	}
+	return nil
 }
