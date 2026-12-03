@@ -201,3 +201,24 @@ func CreateGoodsReceipt(c *gin.Context) {
 	}
 	mutation(c, http.StatusCreated, out.ID, "Recepción registrada exitosamente.")
 }
+
+// GetDashboardSummary — resumen de inventario; incluye clientes activos solo con Customers.View.
+func GetDashboardSummary(c *gin.Context) {
+	orgID := orgOf(c)
+	summary, err := models.GetDashboardSummary(orgID)
+	if err != nil {
+		respondError(c, err, "dashboard")
+		return
+	}
+
+	if currentUser(c).Can(models.ViewCustomers) {
+		count, err := models.CountActiveCustomers(orgID)
+		if err != nil {
+			respondError(c, err, "dashboard")
+			return
+		}
+		summary.ActiveClientsCount = &count
+	}
+
+	c.JSON(http.StatusOK, summary)
+}
