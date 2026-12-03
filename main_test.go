@@ -232,8 +232,19 @@ func newShop(t *testing.T) *shop {
 	var org models.Organization
 	r.decode(t, &org)
 	email := "admin" + u + "@ejemplo.com"
+	// El rol es obligatorio al crear usuarios: el primero lleva el Administrador del taller.
+	rr := a.do(plat, "GET", "/api/organizations/"+org.ID+"/roles", nil)
+	expect(t, "roles del taller", rr, http.StatusOK)
+	var orgRoles models.Page[models.Role]
+	rr.decode(t, &orgRoles)
+	adminRoleID := ""
+	for _, ro := range orgRoles.Items {
+		if ro.Name == "Administrador" {
+			adminRoleID = ro.ID
+		}
+	}
 	expect(t, "crear administrador del taller",
-		a.do(plat, "POST", "/api/organizations/"+org.ID+"/users", map[string]any{"name": "Admin " + letters(u), "email": email, "password": testPassword}),
+		a.do(plat, "POST", "/api/organizations/"+org.ID+"/users", map[string]any{"name": "Admin " + letters(u), "email": email, "password": testPassword, "roleId": adminRoleID}),
 		http.StatusNoContent)
 	s := &shop{app: a, OrgID: org.ID, Email: email, Admin: a.login(t, email, testPassword)}
 	s.loadRoles(t)

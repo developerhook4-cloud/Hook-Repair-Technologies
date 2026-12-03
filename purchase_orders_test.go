@@ -177,9 +177,11 @@ func TestPurchaseOrderReceiptMovementUsesVisibleOrderNumber(t *testing.T) {
 	s := newShop(t)
 	product := s.newProduct(t, nil)
 	order := s.newPurchaseOrder(t, models.PurchaseOrderProduct{ProductID: product, Quantity: 1})
-	// La API admite IDs numéricos con ceros a la izquierda, que la UI no muestra.
+	// Los IDs deben ser canónicos (KAN-156): con ceros a la izquierda se rechazan.
 	r := s.app.do(s.Admin, http.MethodPost, s.path("/goods-receipts"), map[string]any{"purchaseOrderId": "000" + order.ID})
-	expect(t, "recibir usando un ID con ceros a la izquierda", r, http.StatusCreated)
+	expect(t, "recibir usando un ID con ceros a la izquierda", r, http.StatusBadRequest)
+	r = s.app.do(s.Admin, http.MethodPost, s.path("/goods-receipts"), map[string]any{"purchaseOrderId": order.ID})
+	expect(t, "recibir usando el ID canónico", r, http.StatusCreated)
 
 	var movementID string
 	err := db.DB.QueryRow(`SELECT id FROM inventory_movements WHERE organization_id = ? AND product_id = ?`,

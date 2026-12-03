@@ -7,6 +7,9 @@
   const endpoint = Hook.org('roles');
   const canUpdate = Hook.can('Roles.Update');
   const canDelete = Hook.can('Roles.Delete');
+  // El servidor no deja tocar un rol protegido ni el propio rol (KAN-157): no se ofrece la acción.
+  const isLocked = (r) => !!r && (!!r.protected || (!!Hook.user && r.id === Hook.user.roleId));
+  const canEditRole = (r) => canUpdate && !isLocked(r);
 
   const MODULES = {
     Organizations: 'Organizaciones',
@@ -88,7 +91,7 @@
           <h4 class="label-normal role-row__name">${esc(r.name)}</h4>
           <p class="body-normal role-row__perms">${esc(displayPerms(r.permissions))}</p>
         </div>
-        ${canDelete ? `<button type="button" data-action="delete" title="Eliminar" class="card-btn card-btn--delete">${ui.icon('trash-can')}</button>` : ''}
+        ${canDelete && !isLocked(r) ? `<button type="button" data-action="delete" title="Eliminar" class="card-btn card-btn--delete">${ui.icon('trash-can')}</button>` : ''}
       </div>`,
     onAction: (action, r) => action === 'delete' && openDelete(r),
   });
@@ -120,11 +123,14 @@
       .map((r, i) => [r, i])
       .filter(([r]) => !term || r.label.toLowerCase().includes(term) || r.module.toLowerCase().includes(term));
     listEl.innerHTML = rows.length
-      ? rows.map(([r, i]) => permRow(r, i, !canUpdate)).join('')
+      ? rows.map(([r, i]) => permRow(r, i, !canEditRole(selectedRole))).join('')
       : '<p class="body-normal perms-empty">No hay permisos que coincidan.</p>';
     syncPermsSave();
   }
   function syncPermsSave() {
+    const editable = canEditRole(selectedRole);
+    document.getElementById('savePerms').hidden = !editable;
+    document.getElementById('cancelPerms').hidden = !editable;
     document.getElementById('savePerms').disabled = !selectedRole || toPerms(currentPerms).length === 0;
   }
   document.getElementById('permsList').addEventListener('change', (e) => {

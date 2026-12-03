@@ -122,21 +122,49 @@ func emailTaken(email, exceptID string) (bool, error) {
 	return exists, err
 }
 
-// CreateUser crea un usuario en la organización. Si no trae rol, usa
-// "Administrador" de esa organización.
+// errEmailUnavailable — respuesta única cuando el correo no se puede usar (ya
+// existe en cualquier organización o está reservado): no revela cuál de los casos
+// es, para no poder enumerar correos de otras organizaciones (KAN-165).
+var errEmailUnavailable = Conflict("No se pudo usar ese correo electrónico.")
+
+// seedAdminEmail es el correo de la cuenta raíz: SEED_ADMIN_EMAIL o, si falta,
+// admin@hookrepair.com.
+func seedAdminEmail() string { return db.SeedAdminEmail() }
+
+// ensureEmailAvailable revisa que el correo no esté en uso por otro usuario ni
+// sea el reservado de la cuenta raíz fuera de la organización de plataforma.
+func ensureEmailAvailable(orgID, email, exceptUserID string) error {
+	if email == seedAdminEmail() {
+		platform, err := IsPlatformOrganization(orgID)
+		if err != nil {
+			return err
+		}
+		if !platform {
+			return errEmailUnavailable
+		}
+	}
+	taken, err := emailTaken(email, exceptUserID)
+	if err != nil {
+		return err
+	}
+	if taken {
+		return errEmailUnavailable
+	}
+	return nil
+}
+
+// CreateUser crea un usuario en la organización. El rol es obligatorio.
 func CreateUser(actor *SessionUser, orgID string, r SaveUserRequest) (*User, error) {
 	if err := r.normalize(true); err != nil {
 		return nil, err
 	}
 	if r.RoleID == "" {
-		admin, err := FindRoleByName(orgID, "Administrador")
-		if err != nil {
-			return nil, Invalid("No se encontró el rol de Administrador. Asegúrate de generar los roles de la empresa antes de crear al usuario.")
-		}
-		r.RoleID = admin.ID
-	} else if !IsID(r.RoleID) {
+		return nil, Invalid("El rol es obligatorio.")
+	}
+	if !IsID(r.RoleID) {
 		return nil, Invalid("El rol no es válido.")
-	} else if _, err := GetRole(orgID, r.RoleID); err != nil {
+	}
+	if _, err := GetRole(orgID, r.RoleID); err != nil {
 		return nil, Invalid("El rol no pertenece a esta organización.")
 	}
 	if role, err := GetRole(orgID, r.RoleID); err != nil {
@@ -144,10 +172,8 @@ func CreateUser(actor *SessionUser, orgID string, r SaveUserRequest) (*User, err
 	} else if err := ensureCanTouchRole(actor, orgID, role); err != nil {
 		return nil, err
 	}
-	if taken, err := emailTaken(r.Email, ""); err != nil {
+	if err := ensureEmailAvailable(orgID, r.Email, ""); err != nil {
 		return nil, err
-	} else if taken {
-		return nil, Conflict("El correo electrónico ya está registrado por otro usuario.")
 	}
 	hash, err := HashPassword(r.Password)
 	if err != nil {
@@ -161,7 +187,7 @@ func CreateUser(actor *SessionUser, orgID string, r SaveUserRequest) (*User, err
 		VALUES (?,?,?,?,?,?)`, orgID, r.RoleID, r.Name, r.Email, hash, active)
 	if err != nil {
 		if IsUniqueViolation(err) {
-			return nil, Conflict("El correo electrónico ya está registrado por otro usuario.")
+			return nil, errEmailUnavailable
 		}
 		return nil, err
 	}
@@ -204,10 +230,8 @@ func UpdateUser(actor *SessionUser, orgID, userID string, r SaveUserRequest) (*U
 			}
 		}
 	}
-	if taken, err := emailTaken(r.Email, userID); err != nil {
+	if err := ensureEmailAvailable(orgID, r.Email, userID); err != nil {
 		return nil, err
-	} else if taken {
-		return nil, Conflict("El correo electrónico ya está registrado por otro usuario.")
 	}
 	if strings.TrimSpace(r.Password) != "" {
 		hash, err := HashPassword(r.Password)
@@ -445,15 +469,19 @@ func Authenticate(email, password string) (*SessionUser, error) {
 }
 
 // SeedRootAdmin crea la organización raíz (la de plataforma, is_platform = 1) y
-// su super administrador si todavía no existen; si ya existe no toca nada.
+// su super administrador si todavía no hay ninguna organización de plataforma;
+// si ya existe no toca nada. El correo sale de SEED_ADMIN_EMAIL (por defecto
+// admin@hookrepair.com).
 // La contraseña inicial sale de SEED_ADMIN_PASSWORD (8–72 caracteres, con al
 // menos una letra y un número; si no cumple, la app no arranca). Si falta:
 // en producción la app no arranca; fuera de producción se genera una
 // contraseña aleatoria que se escribe UNA sola vez en el log.
 func SeedRootAdmin() {
-	const email = "admin@hookrepair.com"
+	email := seedAdminEmail()
+	// Se siembra solo si no hay organización de plataforma: así un cambio de
+	// correo de la cuenta raíz no hace que cada arranque cree otra plataforma.
 	var exists bool
-	if err := db.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM users WHERE email = ? AND deleted_at IS NULL)`, email).Scan(&exists); err != nil {
+	if err := db.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM organizations WHERE is_platform = 1)`).Scan(&exists); err != nil {
 		log.Printf("Seed: no se pudo revisar el admin: %v", err)
 		return
 	}
@@ -486,7 +514,7 @@ func SeedRootAdmin() {
 		if err != nil {
 			return err
 		}
-		roleID, err := insert(tx, `INSERT INTO roles (organization_id, name, permissions, active) VALUES (?, 'Super Administrador', ?, 1)`,
+		roleID, err := insert(tx, `INSERT INTO roles (organization_id, name, permissions, active, is_protected) VALUES (?, 'Super Administrador', ?, 1, 1)`,
 			orgID, toJSON(AllPermissions))
 		if err != nil {
 			return err

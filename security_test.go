@@ -138,9 +138,9 @@ func TestUsuarioConSoloUsersUpdateNoEscala(t *testing.T) {
 	// Crear un usuario con rol Administrador.
 	r = a.do(c, "POST", s.path("/users"), map[string]any{"name": "Nuevo", "email": "n" + unique() + "@ejemplo.com", "password": testPassword, "roleId": s.roles["Administrador"].ID})
 	expect(t, "crear usuario con rol Administrador", r, http.StatusForbidden)
-	// ... y sin roleId (el servidor usa Administrador por defecto).
+	// ... y sin roleId ya no cae en Administrador: el rol es obligatorio (KAN-156).
 	r = a.do(c, "POST", s.path("/users"), map[string]any{"name": "Nuevo", "email": "n" + unique() + "@ejemplo.com", "password": testPassword})
-	expect(t, "crear usuario sin rol (Administrador por defecto)", r, http.StatusForbidden)
+	expect(t, "crear usuario sin rol", r, http.StatusBadRequest)
 
 	// Desactivar y eliminar al Administrador.
 	expect(t, "desactivar al Administrador", a.do(c, "PATCH", s.path("/users/"+adminID+"/status"), map[string]any{"active": false}), http.StatusForbidden)
