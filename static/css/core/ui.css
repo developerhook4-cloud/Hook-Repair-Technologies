@@ -218,6 +218,8 @@
 .dd__option.is-selected { background: var(--accent); color: var(--white); }
 .dd__option--none { color: var(--muted); }
 .dd__empty { padding: 10px 12px; color: var(--muted); font-weight: 400; }
+.dd__search { width: 100%; margin-bottom: 6px; }
+.dd__more { width: 100%; text-align: left; }
 
 /* ---------- Paginación ---------- */
 .pager { width: 100%; margin-top: auto; display: flex; align-items: center; color: var(--muted); font-size: 13px !important; font-weight: 600; }

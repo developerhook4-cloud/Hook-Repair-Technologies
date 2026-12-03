@@ -15,6 +15,7 @@
   let suppliers = [];
   let filters = { name: '', category: '', brand: '', model: '', supplier: '' };
   let statusFilter = ''; // tarjetas "Bajo stock" / "Agotados"
+  let statsRequest = 0;
 
   const statusPill = (status) => {
     const s = ui.norm(status);
@@ -23,25 +24,11 @@
   };
 
   const state = ui.listState({
+    endpoint,
     perPage: 10,
-    search: (p, t) =>
-      String(p.productNumber).includes(t) ||
-      ui.norm(p.upc).includes(t) ||
-      ui.norm(p.name).includes(t) ||
-      ui.norm(p.categoryName).includes(t) ||
-      ui.norm(p.brandName).includes(t) ||
-      (p.modelNames || []).some((m) => ui.norm(m).includes(t)) ||
-      ui.norm(p.supplierName).includes(t) ||
-      (p.serialNumbers || []).some((s) => ui.norm(s).includes(t)),
-    filters: (p) =>
-      (!filters.name || ui.norm(p.name).includes(filters.name.toLowerCase())) &&
-      (!filters.category || p.categoryId === filters.category) &&
-      (!filters.brand || p.brandId === filters.brand) &&
-      (!filters.model || (p.modelNames || []).some((m) => ui.norm(m).includes(filters.model.toLowerCase()))) &&
-      (!filters.supplier || p.supplierId === filters.supplier) &&
-      (!statusFilter || ui.norm(p.status) === statusFilter),
-    sortValue: (p, k) =>
-      ({ id: p.productNumber, category: p.categoryName, brand: p.brandName, models: p.modelName, stock: p.inStock, status: p.status }[k] ?? p[k]),
+    error: 'No se pudieron cargar los productos.',
+    params: () => ({ active: true, name: filters.name, categoryId: filters.category, brandId: filters.brand,
+      model: filters.model, supplierId: filters.supplier, status: statusFilter }),
     render,
   });
 
@@ -64,19 +51,23 @@
       { key: 'inStock', label: 'En stock', width: 120, sort: 'stock' },
     ],
     actions,
-    onAction: (action, p) => (action === 'edit' ? openModal(p) : action === 'delete' ? openDelete(p) : openDetails(p)),
+    onAction: (action, p) => action === 'delete' ? openDelete(p) : openProduct(action, p),
   });
 
   // ── Resumen (tarjetas de arriba) ────────────────────────────────────
-  function renderStats() {
-    const rows = state.rows;
-    const count = (st) => rows.filter((p) => ui.norm(p.status) === st).length;
-    document.getElementById('stProducts').textContent = rows.length.toLocaleString('es-MX');
-    document.getElementById('stPieces').textContent = rows.reduce((a, p) => a + (Number(p.inStock) || 0), 0).toLocaleString('es-MX');
-    document.getElementById('stValue').textContent = ui.money(rows.reduce((a, p) => a + (Number(p.price) || 0) * (Number(p.inStock) || 0), 0));
-    document.getElementById('stLow').textContent = count('bajo stock');
-    document.getElementById('stOut').textContent = count('agotado');
-    document.querySelectorAll('#stats [data-status]').forEach((b) => b.classList.toggle('is-on', b.dataset.status === statusFilter));
+  async function loadStats() {
+    const id = ++statsRequest;
+    try {
+      const stats = await Hook.get(`${endpoint}/stats`);
+      if (id !== statsRequest) return;
+      document.getElementById('stProducts').textContent = stats.products.toLocaleString('es-MX');
+      document.getElementById('stPieces').textContent = stats.pieces.toLocaleString('es-MX');
+      document.getElementById('stValue').textContent = ui.money(stats.value);
+      document.getElementById('stLow').textContent = stats.low;
+      document.getElementById('stOut').textContent = stats.out;
+    } catch (err) {
+      if (id === statsRequest) ui.error(err, 'No se pudo cargar el resumen de productos.');
+    }
   }
   document.querySelectorAll('#stats [data-status]').forEach((b) =>
     b.addEventListener('click', () => {
@@ -87,7 +78,7 @@
   );
 
   function render() {
-    renderStats();
+    document.querySelectorAll('#stats [data-status]').forEach((b) => b.classList.toggle('is-on', b.dataset.status === statusFilter));
     table.render(state.pageRows);
     ui.pagination(document.getElementById('pager'), { page: state.page, total: state.totalPages, onChange: (p) => state.goTo(p), layout: 'center' });
     const n = Object.values(filters).filter(Boolean).length;
@@ -96,22 +87,29 @@
     badge.textContent = n;
   }
 
-  async function load() {
+  const load = () => Promise.all([state.refresh(), loadStats()]);
+
+  async function withCatalogs(open) {
     try {
-      const [products, cats, brs, mds, sups] = await Promise.all([
-        Hook.get(endpoint),
-        Hook.get(Hook.org('categories')).catch(() => []),
-        Hook.get(Hook.org('brands')).catch(() => []),
-        Hook.get(Hook.org('models')).catch(() => []),
-        Hook.get(Hook.org('suppliers')).catch(() => []),
+      [categories, brands, models, suppliers] = await Promise.all([
+        Hook.activeCatalog(Hook.org('categories')),
+        Hook.activeCatalog(Hook.org('brands')),
+        Hook.activeCatalog(Hook.org('models')),
+        Hook.activeCatalog(Hook.org('suppliers')),
       ]);
-      categories = cats.filter((c) => c.active);
-      brands = brs.filter((b) => b.active);
-      models = mds.filter((m) => m.active);
-      suppliers = sups.filter((s) => s.active);
-      state.set(products.filter((p) => p.active));
+      await open();
     } catch (err) {
-      ui.error(err, 'No se pudieron cargar los productos.');
+      ui.error(err, 'No se pudo abrir el formulario de productos.');
+    }
+  }
+
+  async function openProduct(action, row) {
+    try {
+      const product = await Hook.get(`${endpoint}/${row.id}`);
+      if (action === 'edit') await withCatalogs(() => openModal(product));
+      else openDetails(product);
+    } catch (err) {
+      ui.error(err, 'No se pudo cargar el producto.');
     }
   }
 
@@ -500,15 +498,14 @@
       name: p.name,
       onConfirm: async () => {
         await Hook.del(`${endpoint}/${p.id}`);
-        state.rows = state.rows.filter((r) => r.id !== p.id);
-        state.refresh();
+        await load();
         ui.toast('Cambios guardados');
       },
     });
   }
 
-  function exportCSV() {
-    ui.downloadCSV('productos.csv', [
+  function exportCSV(event) {
+    ui.exportListCSV(event.currentTarget, 'productos.csv', [
       { label: 'ID', value: (p) => p.productNumber },
       { label: 'UPC', value: (p) => p.upc },
       { label: 'Nombre', value: (p) => p.name },
@@ -522,12 +519,12 @@
       { label: 'Costo', value: (p) => p.price },
       { label: 'Precio general', value: (p) => p.generalSalePrice },
       { label: 'Precio distribuidor', value: (p) => p.distributorSalePrice },
-    ], state.processed);
+    ], state);
   }
 
   const addBtn = document.getElementById('addBtn');
-  if (addBtn) addBtn.addEventListener('click', () => openModal(null));
-  document.getElementById('filterBtn').addEventListener('click', openFilters);
+  if (addBtn) addBtn.addEventListener('click', () => withCatalogs(() => openModal(null)));
+  document.getElementById('filterBtn').addEventListener('click', () => withCatalogs(openFilters));
   document.getElementById('exportBtn').addEventListener('click', exportCSV);
   ui.bindSearch(document.getElementById('search'), state);
   load();

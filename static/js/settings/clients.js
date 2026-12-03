@@ -46,9 +46,9 @@
     `<span class="label-small pill client-type ${t === 1 ? 'client-type--distributor' : 'client-type--public'}">${t === 1 ? 'Distribuidor' : 'Cliente'}</span>`;
 
   const state = ui.listState({
+    endpoint,
     perPage: 5,
-    search: (c, t) => ui.norm(c.id).includes(t) || ui.norm(c.name).includes(t) || ui.norm(c.phone1).includes(t) || ui.norm(c.email).includes(t),
-    sortValue: (c, k) => (k === 'type' ? c.customerType : c[k]),
+    error: 'No se pudieron cargar los clientes.',
     render,
   });
 
@@ -62,7 +62,9 @@
       { key: 'customerType', label: 'Tipo de cliente', width: 180, sort: 'type', render: (c) => typePill(c.customerType), text: (c) => (c.customerType === 1 ? 'Distribuidor' : 'Cliente') },
       { key: 'active', label: 'Estado', width: 120, render: (c) => ui.statusPill(c.active), text: (c) => (c.active ? 'Activo' : 'Inactivo') },
     ],
-    actions: () => ui.actionBtn('edit', 'pen', 'Editar') + ui.actionBtn('delete', 'trash-can', 'Eliminar'),
+    actions: () =>
+      (Hook.can('Customers.Update') ? ui.actionBtn('edit', 'pen', 'Editar') : '') +
+      (Hook.can('Customers.Delete') ? ui.actionBtn('delete', 'trash-can', 'Eliminar') : ''),
     onAction: (action, c) => (action === 'edit' ? openModal(c) : action === 'delete' ? openDelete(c) : null),
   });
 
@@ -71,13 +73,7 @@
     ui.pagination(document.getElementById('pager'), { page: state.page, total: state.totalPages, onChange: (p) => state.goTo(p), layout: 'center' });
   }
 
-  async function load() {
-    try {
-      state.set(await Hook.get(endpoint));
-    } catch (err) {
-      ui.error(err, 'Error al cargar clientes.');
-    }
-  }
+  const load = () => state.refresh();
 
   const input = (label, name, value, placeholder, { required = false, small = false, type = 'text', phone = false } = {}) => `
     <div class="field">
@@ -304,7 +300,9 @@
     });
   }
 
-  document.getElementById('addBtn').addEventListener('click', () => openModal(null));
+  const addBtn = document.getElementById('addBtn');
+  addBtn.hidden = !Hook.can('Customers.Update');
+  if (!addBtn.hidden) addBtn.addEventListener('click', () => openModal(null));
   ui.bindSearch(document.getElementById('search'), state);
   load();
 })();

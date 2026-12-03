@@ -5,6 +5,8 @@
   const { ui } = Hook;
   const esc = ui.esc;
   const endpoint = Hook.org('roles');
+  const canUpdate = Hook.can('Roles.Update');
+  const canDelete = Hook.can('Roles.Delete');
 
   const MODULES = {
     Organizations: 'Organizaciones',
@@ -14,7 +16,7 @@
     Repairs: 'Reparaciones',
     Inventory: 'Inventario',
     Customers: 'Clientes',
-    Suppliers: 'Distribuidores',
+    Suppliers: 'Proveedores',
     Catalogs: 'Catálogos',
     Devices: 'Dispositivos',
     Services: 'Servicios',
@@ -28,6 +30,8 @@
   let currentPerms = [];
   let activeTab = 'roles';
   let ddRole = null;
+  let permissionsRequest;
+  let rolesRequest;
 
 
   // ── Permisos ⇄ filas de la interfaz ─────────────────────────────────
@@ -61,6 +65,7 @@
       activeTab = t.dataset.tab;
       ui.closeAllDropdowns();
       paintTabs();
+      if (activeTab === 'permisos' && !rolesRequest) loadRoleChoices();
     };
     t.addEventListener('click', go);
     t.addEventListener('keydown', (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), go()));
@@ -68,8 +73,10 @@
 
   // ── Lista de roles ──────────────────────────────────────────────────
   const state = ui.listState({
+    endpoint,
     perPage: 5,
-    search: (r, t) => ui.norm(r.name).includes(t) || (r.permissions || []).some((p) => p.toLowerCase().includes(t)),
+    error: 'No se pudieron cargar los roles.',
+    params: () => ({ active: true }),
     render: renderRoles,
   });
 
@@ -81,7 +88,7 @@
           <h4 class="label-normal role-row__name">${esc(r.name)}</h4>
           <p class="body-normal role-row__perms">${esc(displayPerms(r.permissions))}</p>
         </div>
-        <button type="button" data-action="delete" title="Eliminar" class="card-btn card-btn--delete">${ui.icon('trash-can')}</button>
+        ${canDelete ? `<button type="button" data-action="delete" title="Eliminar" class="card-btn card-btn--delete">${ui.icon('trash-can')}</button>` : ''}
       </div>`,
     onAction: (action, r) => action === 'delete' && openDelete(r),
   });
@@ -113,7 +120,7 @@
       .map((r, i) => [r, i])
       .filter(([r]) => !term || r.label.toLowerCase().includes(term) || r.module.toLowerCase().includes(term));
     listEl.innerHTML = rows.length
-      ? rows.map(([r, i]) => permRow(r, i)).join('')
+      ? rows.map(([r, i]) => permRow(r, i, !canUpdate)).join('')
       : '<p class="body-normal perms-empty">No hay permisos que coincidan.</p>';
     syncPermsSave();
   }
@@ -139,28 +146,47 @@
   }
 
   // ── Carga ───────────────────────────────────────────────────────────
-  async function load(keepSelected) {
-    try {
-      const [perms, res] = await Promise.all([Hook.get(`${endpoint}/permissions`), Hook.get(endpoint)]);
+  function loadPermissions() {
+    permissionsRequest ||= Hook.get(`${endpoint}/permissions`).then((perms) => {
       systemModules = [...new Set(perms.map((p) => p.split('.')[0]).filter(Boolean))];
-      roles = (res.roles || []).filter((r) => r.active);
-      state.set(roles);
-      const items = roles.map((r) => ({ value: r.id, label: r.name }));
+    }).catch((err) => {
+      permissionsRequest = null;
+      throw err;
+    });
+    return permissionsRequest;
+  }
+
+  async function loadRoleChoices(keepSelected = false) {
+    const request = rolesRequest ||= Hook.getAllPages(endpoint, { active: true });
+    try {
+      const [items] = await Promise.all([request, loadPermissions()]);
+      if (request !== rolesRequest) return;
+      roles = items;
+      const options = roles.map((r) => ({ value: r.id, label: r.name }));
       if (!ddRole) {
         ddRole = ui.dropdown(document.getElementById('ddRole'), {
-          items,
+          items: options,
           variant: 'solid',
           placeholder: 'Seleccionar rol',
           onChange: (v) => selectRole(roles.find((r) => r.id === v)),
         });
       } else {
-        ddRole.setItems(items);
+        ddRole.setItems(options);
       }
       const keep = keepSelected && selectedRole && roles.find((r) => r.id === selectedRole.id);
       selectRole(keep || roles[0]);
     } catch (err) {
-      ui.error(err, 'Error cargando roles y permisos.');
+      if (request === rolesRequest) {
+        rolesRequest = null;
+        ui.error(err, 'Error cargando roles y permisos.');
+      }
     }
+  }
+
+  function load(keepSelected) {
+    const reloadChoices = !!rolesRequest || activeTab === 'permisos';
+    rolesRequest = null;
+    return Promise.all([state.refresh(), reloadChoices && loadRoleChoices(keepSelected)]);
   }
 
   document.getElementById('cancelPerms').addEventListener('click', () => {
@@ -169,6 +195,8 @@
   });
 
   const saveBtn = document.getElementById('savePerms');
+  saveBtn.hidden = !canUpdate;
+  document.getElementById('cancelPerms').hidden = !canUpdate;
   saveBtn.addEventListener('click', () =>
     ui.busy(saveBtn, async () => {
       if (!selectedRole) return;
@@ -184,7 +212,13 @@
   );
 
   // ── Nuevo rol ───────────────────────────────────────────────────────
-  function openAdd() {
+  async function openAdd() {
+    try {
+      await loadPermissions();
+    } catch (err) {
+      ui.error(err, 'Error cargando los permisos.');
+      return;
+    }
     const rows = toRows([]);
     const m = ui.modal(`
       <div class="modal-card modal-card--2xl role-modal">
@@ -259,7 +293,9 @@
     });
   }
 
-  document.getElementById('addRoleBtn').addEventListener('click', openAdd);
+  const addRoleBtn = document.getElementById('addRoleBtn');
+  addRoleBtn.hidden = !canUpdate;
+  if (canUpdate) addRoleBtn.addEventListener('click', openAdd);
   ui.bindSearch(document.getElementById('searchRoles'), state);
   paintTabs();
   load(false);

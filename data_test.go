@@ -201,6 +201,8 @@ func TestValidaciones_OrdenCancelada(t *testing.T) {
 	}
 
 	po := newPO()
+	r := a.do(s.Admin, "PATCH", s.path("/purchase-orders/"+po), map[string]any{"status": "Canceled", "paymentStatus": "Paid"})
+	expect(t, "cancelar y cambiar el pago en la misma petición", r, http.StatusBadRequest)
 	expect(t, "Pending a Waiting", patch(po, "Waiting"), http.StatusOK)
 	expect(t, "Waiting a Canceled", patch(po, "Canceled"), http.StatusOK)
 	for _, to := range []string{"Pending", "Waiting", "InProgress"} {
@@ -210,13 +212,19 @@ func TestValidaciones_OrdenCancelada(t *testing.T) {
 			t.Errorf("el mensaje debería decir que está cancelada: %s", r)
 		}
 	}
-	// El pago sí se puede registrar aunque la orden esté cancelada: no es un cambio de estado.
-	expect(t, "pago de orden cancelada", a.do(s.Admin, "PATCH", s.path("/purchase-orders/"+po), map[string]any{"paymentStatus": "Paid"}), http.StatusOK)
+	r = a.do(s.Admin, "PATCH", s.path("/purchase-orders/"+po), map[string]any{"paymentStatus": "Paid"})
+	expect(t, "cambiar el pago de una orden cancelada", r, http.StatusBadRequest)
+	if !strings.Contains(r.String(), "pago de una orden cancelada") {
+		t.Errorf("el mensaje debería explicar el bloqueo del pago: %s", r)
+	}
+	if order := s.getPurchaseOrder(t, po); order.Status != models.POCanceled || order.PaymentStatus != models.PaymentUnpaid {
+		t.Errorf("la orden cancelada debe conservar su pago: %+v", order)
+	}
 
 	// Recibida también es final.
 	po = newPO()
 	expect(t, "recibir la orden", a.do(s.Admin, "POST", s.path("/goods-receipts"), map[string]any{"purchaseOrderId": po}), http.StatusCreated)
-	r := patch(po, "Pending")
+	r = patch(po, "Pending")
 	expect(t, "Received a Pending", r, http.StatusBadRequest)
 	if !strings.Contains(r.String(), "recibida") {
 		t.Errorf("el mensaje debería decir que está recibida: %s", r)
@@ -246,9 +254,9 @@ func TestValidaciones_BajaLogicaOcultaNombresEnLecturas(t *testing.T) {
 	if p.BrandName != nil || p.BrandID != nil || p.CategoryName != nil || p.SupplierName != nil || len(p.ModelNames) != 0 {
 		t.Errorf("el producto no debe mostrar referencias borradas: marca=%v categoría=%v proveedor=%v modelos=%v", p.BrandName, p.CategoryName, p.SupplierName, p.ModelNames)
 	}
-	var list []models.Product
+	var list models.Page[models.Product]
 	a.do(s.Admin, "GET", s.path("/products"), nil).decode(t, &list)
-	if len(list) != 1 || list[0].BrandName != nil {
+	if len(list.Items) != 1 || list.Items[0].BrandName != nil {
 		t.Errorf("la lista de productos tampoco debe mostrar la marca borrada: %+v", list)
 	}
 	r := a.do(s.Admin, "GET", s.path("/services/"+svc), nil)
@@ -281,9 +289,9 @@ func TestValidaciones_NoDesactivarseConPUT(t *testing.T) {
 	// Lo mismo desde la vista de plataforma, en la organización propia, sin cambiar nada antes.
 	plat := a.login(t, seedAdminEmail, seedAdminPassword)
 	listUsers := func() []models.User {
-		var l []models.User
+		var l models.Page[models.User]
 		a.do(plat, "GET", "/api/organizations/"+a.platformID+"/users", nil).decode(t, &l)
-		return l
+		return l.Items
 	}
 	var rootID string
 	for _, u := range listUsers() {
@@ -469,10 +477,10 @@ func TestPlataformaAsignaRolAUsuariosDeOrganizacion(t *testing.T) {
 	// El endpoint de roles de la organización es solo de plataforma.
 	r := a.do(plat, "GET", "/api/organizations/"+s.OrgID+"/roles", nil)
 	expect(t, "GET roles de la organización (plataforma)", r, http.StatusOK)
-	var roles []models.Role
+	var roles models.Page[models.Role]
 	r.decode(t, &roles)
 	names := map[string]string{}
-	for _, ro := range roles {
+	for _, ro := range roles.Items {
 		names[ro.Name] = ro.ID
 	}
 	for _, n := range []string{"Administrador", "Cajero"} {
@@ -484,9 +492,9 @@ func TestPlataformaAsignaRolAUsuariosDeOrganizacion(t *testing.T) {
 	expect(t, "GET roles de organización inexistente", a.do(plat, "GET", "/api/organizations/99999999/roles", nil), http.StatusNotFound)
 
 	roleOf := func(email string) string {
-		var users []models.User
+		var users models.Page[models.User]
 		a.do(plat, "GET", orgUsers, nil).decode(t, &users)
-		for _, u := range users {
+		for _, u := range users.Items {
 			if u.Email == email {
 				return u.RoleName
 			}
@@ -494,9 +502,9 @@ func TestPlataformaAsignaRolAUsuariosDeOrganizacion(t *testing.T) {
 		return ""
 	}
 	userID := func(email string) string {
-		var users []models.User
+		var users models.Page[models.User]
 		a.do(plat, "GET", orgUsers, nil).decode(t, &users)
-		for _, u := range users {
+		for _, u := range users.Items {
 			if u.Email == email {
 				return u.ID
 			}

@@ -106,7 +106,7 @@ func setupRouter() *gin.Engine {
 	// Railway (y cualquier proxy) termina el HTTPS y reenvía la IP original.
 	_ = router.SetTrustedProxies(h.TrustedProxies)
 	// SameOrigin (anti-CSRF) va antes de LoadUser: rechaza sin tocar la base.
-	router.Use(h.SecurityHeaders(), h.SameOrigin(), h.LoadUser())
+	router.Use(h.SecurityHeaders(), h.SameOrigin())
 
 	router.SetHTMLTemplate(loadTemplates())
 	router.Static("/static", "./static")
@@ -114,21 +114,24 @@ func setupRouter() *gin.Engine {
 
 	router.GET("/health", func(c *gin.Context) { c.String(http.StatusOK, "ok") })
 
+	// Solo las páginas y la API necesitan cargar al usuario.
+	sessionRoutes := router.Group("/", h.LoadUser())
+
 	// ── Páginas ────────────────────────────────────────────────────────
-	router.GET("/", h.Home)
-	router.GET("/login", h.LoginPage)
+	sessionRoutes.GET("/", h.Home)
+	sessionRoutes.GET("/login", h.LoginPage)
 	// GET /logout no cierra sesión (CSRF): solo redirige. Salir es POST /logout.
 	router.GET("/logout", h.LogoutRedirect)
-	router.POST("/logout", h.LogoutPage)
+	sessionRoutes.POST("/logout", h.LogoutPage)
 
-	pages := router.Group("/", h.RequirePage())
+	pages := sessionRoutes.Group("/", h.RequirePage())
 	{
 		pages.GET("/dashboard", h.Page("dashboard", "Dashboard", ""))
 		pages.GET("/organizations", h.RequirePagePlatform(), h.RequirePagePermission(models.ViewOrganizations),
 			h.Page("organizations", "Organizaciones", "/static/js/organizations/organizations.js"))
-		pages.GET("/point-of-sale", h.ComingSoon("Punto de venta", ""))
-		pages.GET("/repairs", h.ComingSoon("Reparaciones", ""))
-		pages.GET("/reports", h.ComingSoon("Reportes", ""))
+		pages.GET("/point-of-sale", h.RequirePagePermission(models.ViewPos), h.ComingSoon("Punto de venta", ""))
+		pages.GET("/repairs", h.RequirePagePermission(models.ViewRepairs), h.ComingSoon("Reparaciones", ""))
+		pages.GET("/reports", h.RequirePagePermission(models.ViewReports), h.ComingSoon("Reportes", ""))
 
 		// Inventario
 		pages.GET("/inventory", h.Redirect("/inventory/products"))
@@ -157,24 +160,24 @@ func setupRouter() *gin.Engine {
 			h.SettingsPage("settings-suppliers", "Proveedores", "/static/js/settings/suppliers.js"))
 		st.GET("/inventory/categories", h.RequirePagePermission(models.ViewCatalogs),
 			h.SettingsPage("settings-categories", "Categorías", "/static/js/settings/categories.js"))
-		st.GET("/inventory/brands", h.RequirePagePermission(models.ViewDevices),
+		st.GET("/inventory/brands", h.RequirePagePermission(models.ViewCatalogs),
 			h.SettingsPage("settings-brands", "Marcas", "/static/js/settings/brands.js"))
-		st.GET("/inventory/models", h.RequirePagePermission(models.ViewDevices),
+		st.GET("/inventory/models", h.RequirePagePermission(models.ViewCatalogs),
 			h.SettingsPage("settings-models", "Modelos", "/static/js/settings/models.js"))
 		st.GET("/repairs/services", h.RequirePagePermission(models.ViewServices),
 			h.SettingsPage("settings-services", "Servicios", "/static/js/settings/services.js"))
-		st.GET("/repairs/statuses", h.ComingSoon("Estados de reparación", "settings"))
-		st.GET("/registers", h.ComingSoon("Cajas", "settings"))
+		st.GET("/repairs/statuses", h.RequirePagePermission(models.ViewRepairStatus), h.ComingSoon("Estados de reparación", "settings"))
+		st.GET("/registers", h.RequirePagePermission(models.ViewPos), h.ComingSoon("Cajas", "settings"))
 	}
 
 	// ── API de autenticación ───────────────────────────────────────────
-	authAPI := router.Group("/api/auth")
+	authAPI := sessionRoutes.Group("/api/auth")
 	authAPI.POST("/login", h.Login)
 	authAPI.POST("/logout", h.Logout)
 	authAPI.GET("/me", h.Me)
 	authAPI.POST("/refresh-token", h.Me) // compatibilidad con el frontend anterior
 
-	api := router.Group("/api", h.RequireAPIAuth())
+	api := sessionRoutes.Group("/api", h.RequireAPIAuth())
 
 	// Catálogo de códigos postales (KAN-102): global, solo pide sesión.
 	api.GET("/postal-codes/:cp", h.GetPostalCode)
@@ -232,6 +235,8 @@ func setupRouter() *gin.Engine {
 		h.ListClients, h.GetClient, h.CreateClient, h.UpdateClient, h.UpdateClientStatus, h.DeleteClient)
 	crud("/suppliers", models.ViewSuppliers, models.UpdateSuppliers, models.DeleteSuppliers,
 		h.ListSuppliers, h.GetSupplier, h.CreateSupplier, h.UpdateSupplier, h.UpdateSupplierStatus, h.DeleteSupplier)
+	tenant.GET("/products/options", h.RequirePermission(models.ViewInventory), h.ListProductOptions)
+	tenant.GET("/products/stats", h.RequirePermission(models.ViewInventory), h.GetProductStats)
 	crud("/products", models.ViewInventory, models.UpdateInventory, models.DeleteInventory,
 		h.ListProducts, h.GetProduct, h.CreateProduct, h.UpdateProduct, h.UpdateProductStatus, h.DeleteProduct)
 

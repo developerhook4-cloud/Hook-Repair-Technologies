@@ -74,6 +74,24 @@ func migrate() {
 	}
 	// Teléfonos múltiples (KAN-101): la tabla phones la crea schema.sql.
 	migrateLegacyPhones()
+	ensureListIndexes()
+}
+
+func ensureListIndexes() {
+	for _, index := range []struct{ table, name, columns string }{
+		{"products", "idx_products_list_name", "organization_id, deleted_at, name"},
+		{"inventory_movements", "idx_inventory_movements_list_date", "organization_id, created_at"},
+	} {
+		var exists bool
+		err := DB.QueryRow(`SELECT EXISTS (SELECT 1 FROM information_schema.STATISTICS
+			WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?)`, index.table, index.name).Scan(&exists)
+		if err != nil {
+			log.Fatalf("Error revisando el índice %s.%s: %v", index.table, index.name, err)
+		}
+		if !exists {
+			mustExec("ALTER TABLE " + index.table + " ADD INDEX " + index.name + " (" + index.columns + ")")
+		}
+	}
 }
 
 // Migrate vuelve a correr los pasos de migrate (idempotentes); lo usan las pruebas.

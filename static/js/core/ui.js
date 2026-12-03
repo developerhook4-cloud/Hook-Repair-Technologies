@@ -52,19 +52,6 @@
   /** Normaliza texto para búsquedas (sin mayúsculas). */
   ui.norm = (v) => (v === null || v === undefined ? '' : String(v).toLowerCase());
 
-  /** Filtra organizaciones por nombre o correo, sin distinguir mayúsculas. */
-  ui.filterOrganizations = (organizations, search) => {
-    const term = ui.norm(search).trim();
-
-    if (!term) return organizations;
-
-    return organizations.filter(
-    (org) =>
-      ui.norm(org.name).includes(term) ||
-      ui.norm(org.email).includes(term),
-    );
-  };
-
   // ── Toast ───────────────────────────────────────────────────────────
 
   let toastTimer = null;
@@ -209,10 +196,17 @@
    *  up:          abre la lista hacia arriba
    *  variant:     'outline' | 'filled' | 'solid'
    *  onChange(value, item)
+   *  loadOptions(term, page): búsqueda remota con respuesta {items, total}
    * Devuelve { value, setValue, setItems, setDisabled }.
    */
   ui.dropdown = function (container, opts) {
     const o = Object.assign({ items: [], value: null, placeholder: 'Seleccionar', none: null, up: false, variant: 'outline' }, opts);
+    let selection = o.selection || null;
+    let request = 0;
+    let searchTimer;
+    let nextPage = 0;
+    let loading = false;
+    let loadFailed = false;
     container.classList.add('dd');
     container.setAttribute('data-dd', '');
     container.innerHTML = `
@@ -221,13 +215,17 @@
         ${ui.icon('chevron-down', 'dd__chevron')}
       </button>
       <div class="dd__panel${o.up ? ' dd__panel--up' : ''}" hidden>
+        ${o.loadOptions ? '<input type="search" class="input input--tight dd__search" placeholder="Buscar…" aria-label="Buscar opciones" />' : ''}
         <ul class="dd__list" role="listbox"></ul>
+        ${o.loadOptions ? '<button type="button" class="dd__option dd__more" data-more hidden>Ver más resultados</button>' : ''}
       </div>`;
     const btn = container.querySelector('button');
     const label = container.querySelector('[data-label]');
     const panel = container.querySelector('div');
     const list = container.querySelector('ul');
     const chevron = btn.querySelector('i');
+    const search = panel.querySelector('input');
+    const more = panel.querySelector('[data-more]');
 
     const api = {
       get value() {
@@ -235,6 +233,7 @@
       },
       setValue(v, silent = true) {
         o.value = v === undefined ? null : v;
+        if (search) selection = current();
         paint();
         if (!silent && o.onChange) o.onChange(o.value, current());
       },
@@ -252,7 +251,8 @@
     };
 
     function current() {
-      return o.items.find((i) => String(i.value) === String(o.value)) || null;
+      return o.items.find((i) => String(i.value) === String(o.value)) ||
+        (selection && String(selection.value) === String(o.value) ? selection : null);
     }
     function paint() {
       const c = current();
@@ -269,9 +269,34 @@
         })
         .join('');
       if (!o.items.length && o.none === null) {
-        html = `<li class="dd__empty">Sin opciones</li>`;
+        const message = loading ? 'Buscando…' : loadFailed ? 'No se pudieron cargar las opciones.' : 'Sin opciones';
+        html = `<li class="dd__empty" aria-live="polite">${message}</li>`;
       }
       list.innerHTML = html;
+      if (more) {
+        more.hidden = !nextPage;
+        more.disabled = loading;
+        more.textContent = loadFailed ? 'Reintentar' : 'Ver más resultados';
+      }
+    }
+    async function loadOptions(page) {
+      const id = ++request;
+      loading = true;
+      loadFailed = false;
+      if (page === 1) o.items = [];
+      paint();
+      try {
+        const result = await o.loadOptions(search.value.trim(), page);
+        if (id !== request) return;
+        o.items = o.items.concat(result.items);
+        nextPage = o.items.length < result.total && result.items.length ? page + 1 : 0;
+      } catch (_) {
+        if (id !== request) return;
+        loadFailed = true;
+        nextPage = page;
+      }
+      loading = false;
+      paint();
     }
     function open() {
       closeAllDropdowns(container);
@@ -279,12 +304,20 @@
       container.setAttribute('data-dd-open', '');
       btn.setAttribute('aria-expanded', 'true');
       chevron.classList.add('is-open');
+      if (search) {
+        search.value = '';
+        nextPage = 0;
+        loadOptions(1);
+        search.focus();
+      }
     }
     container._close = function () {
       panel.hidden = true;
       container.removeAttribute('data-dd-open');
       btn.setAttribute('aria-expanded', 'false');
       chevron.classList.remove('is-open');
+      request++;
+      clearTimeout(searchTimer);
     };
     btn.addEventListener('click', () => (panel.hidden ? open() : container._close()));
     list.addEventListener('click', (e) => {
@@ -294,9 +327,32 @@
       container._close();
       api.setValue(v, false);
     });
+    if (search) {
+      search.addEventListener('input', () => {
+        request++;
+        clearTimeout(searchTimer);
+        loading = true;
+        nextPage = 0;
+        o.items = [];
+        paint();
+        searchTimer = setTimeout(() => loadOptions(1), 250);
+      });
+      search.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') e.preventDefault();
+      });
+      more.addEventListener('click', () => loadOptions(nextPage));
+    }
 
     paint();
     return api;
+  };
+
+  ui.productOptions = async function (q, page, active = true) {
+    const result = await Hook.getPage(Hook.org('products/options'), { active, q, page, pageSize: 25 });
+    return {
+      total: result.total,
+      items: result.items.map((p) => ({ value: p.id, label: p.name + (p.isSerialized ? ' · Serializado (IMEI)' : '') })),
+    };
   };
 
   // ── Paginación ──────────────────────────────────────────────────────
@@ -307,10 +363,13 @@
    *  goTo:   mostrar "Ir a pág."
    */
   ui.pagination = function (container, { page, total, onChange, layout = 'end', goTo = true }) {
-    const pages = Array.from({ length: total }, (_, i) => i + 1)
+    const visible = [...new Set([1, page - 2, page - 1, page, page + 1, page + 2, total])]
+      .filter((p) => p >= 1 && p <= total);
+    const pages = visible
       .map(
-        (p) =>
-          `<button type="button" data-page="${p}" class="label-normal pager__page${p === page ? ' is-current' : ''}">${p}</button>`
+        (p, i) =>
+          (i > 0 && p > visible[i - 1] + 1 ? '<span aria-hidden="true">…</span>' : '') +
+          `<button type="button" data-page="${p}"${p === page ? ' aria-current="page"' : ''} class="label-normal pager__page${p === page ? ' is-current' : ''}">${p}</button>`
       )
       .join('');
     const pager = `
@@ -345,80 +404,82 @@
 
   // ── Estado de listas (búsqueda + orden + páginas) ───────────────────
 
-  /**
-   * Estado de todas las listas: filtrar por texto,
-   * ordenar por columna y paginar.
-   *  perPage, search(row, term) → bool, sortValue(row, key) → valor, render(state)
-   */
-  ui.listState = function ({ perPage = 5, search, sortValue, filters, render }) {
-    const s = {
-      rows: [],
+  ui.listState = function ({ endpoint, perPage = 5, params = () => ({}), render, error }) {
+    let request = 0;
+    let searchTimer;
+    return {
+      pageRows: [],
+      total: 0,
       term: '',
       sortKey: '',
       sortDir: 'asc',
       page: 1,
-      perPage,
-      get processed() {
-        let out = this.rows;
-        if (this.term && search) {
-          const t = this.term.toLowerCase();
-          out = out.filter((r) => search(r, t));
-        }
-        if (filters) out = out.filter(filters);
-        if (this.sortKey) {
-          const k = this.sortKey;
-          const dir = this.sortDir === 'asc' ? 1 : -1;
-          const val = (r) => {
-            let v = sortValue ? sortValue(r, k) : r[k];
-            if (typeof v === 'string') v = v.toLowerCase();
-            return v === null || v === undefined ? '' : v;
-          };
-          out = [...out].sort((a, b) => (val(a) < val(b) ? -dir : val(a) > val(b) ? dir : 0));
-        }
-        return out;
-      },
       get totalPages() {
-        return Math.ceil(this.processed.length / this.perPage) || 1;
+        return Math.ceil(this.total / perPage) || 1;
       },
-      get pageRows() {
-        if (this.page > this.totalPages) this.page = this.totalPages;
-        const start = (this.page - 1) * this.perPage;
-        return this.processed.slice(start, start + this.perPage);
+      query() {
+        return {
+          ...params(),
+          q: this.term,
+          sort: this.sortKey && (this.sortDir === 'desc' ? '-' : '') + this.sortKey,
+        };
       },
-      set(rows) {
-        this.rows = rows || [];
-        render(this);
-      },
-      setTerm(t) {
-        this.term = t;
+      setTerm(term) {
+        this.term = term;
         this.page = 1;
-        render(this);
+        request++;
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => this.refresh(), 250);
       },
       sortBy(key) {
-        if (this.sortKey === key) this.sortDir = this.sortDir === 'asc' ? 'desc' : 'asc';
-        else {
-          this.sortKey = key;
-          this.sortDir = 'asc';
-        }
-        render(this);
+        this.sortDir = this.sortKey === key && this.sortDir === 'asc' ? 'desc' : 'asc';
+        this.sortKey = key;
+        this.page = 1;
+        return this.refresh();
       },
-      goTo(p) {
-        if (p >= 1 && p <= this.totalPages) {
-          this.page = p;
+      goTo(page) {
+        if (!Number.isInteger(page) || page < 1 || page > this.totalPages) return;
+        this.page = page;
+        return this.refresh();
+      },
+      async refresh() {
+        clearTimeout(searchTimer);
+        const id = ++request;
+        try {
+          const result = await Hook.getPage(endpoint, { ...this.query(), page: this.page, pageSize: perPage });
+          if (id !== request) return false;
+          this.total = result.total;
+          if (this.page > this.totalPages) {
+            this.page = this.totalPages;
+            return this.refresh();
+          }
+          this.pageRows = result.items;
           render(this);
+          return true;
+        } catch (err) {
+          if (id === request) ui.error(err, error);
+          return false;
         }
       },
-      refresh() {
-        render(this);
+      allRows() {
+        return Hook.getAllPages(endpoint, this.query());
       },
     };
-    return s;
   };
 
-  /** Conecta un <input> de búsqueda a un listState. */
   ui.bindSearch = function (input, state) {
     if (!input) return;
     input.addEventListener('input', () => state.setTerm(input.value.trim()));
+  };
+
+  ui.exportListCSV = function (button, filename, columns, state) {
+    return ui.busy(button, async () => {
+      try {
+        ui.downloadCSV(filename, columns, await state.allRows());
+      } catch (err) {
+        ui.error(err, 'No se pudo exportar la lista.');
+      }
+    });
   };
 
   // ── Tabla con columnas ordenables y redimensionables ────────────────
@@ -524,9 +585,8 @@
       if (!h) return;
       const i = Number(h.dataset.resize);
       const c = o.columns[i];
-      const all = o.state ? o.state.processed : lastRows;
       let max = String(c.label).length;
-      all.forEach((r) => {
+      lastRows.forEach((r) => {
         const v = c.text ? c.text(r) : r[c.key];
         const len = v === null || v === undefined ? 0 : String(v).length;
         if (len > max) max = len;
@@ -559,13 +619,17 @@
     };
   };
 
-  /** Acciones de los catálogos en las listas de tarjetas. */
-  ui.cardButtons = ({ canEdit, canDelete, active }) => `
-    <div class="card-actions">
-      ${canDelete ? `<button type="button" data-action="status" class="card-btn card-btn--status">${active ? 'Desactivar' : 'Reactivar'}</button>` : ''}
-      ${canEdit ? `<button type="button" data-action="edit" aria-label="Editar" title="Editar" class="card-btn">${ui.icon('pen')}</button>` : ''}
-      ${canDelete ? `<button type="button" data-action="delete" aria-label="Eliminar" title="Eliminar" class="card-btn card-btn--delete">${ui.icon('trash-can')}</button>` : ''}
-    </div>`;
+  /** Acciones de los catálogos en las listas de tarjetas (el estado solo se muestra si se pasa `active`). */
+  ui.cardButtons = ({ canEdit = true, canDelete = true, active } = {}) => {
+    if (!canEdit && !canDelete) return '';
+
+    return `
+      <div class="card-actions">
+        ${canDelete && active !== undefined ? `<button type="button" data-action="status" class="card-btn card-btn--status">${active ? 'Desactivar' : 'Reactivar'}</button>` : ''}
+        ${canEdit ? `<button type="button" data-action="edit" aria-label="Editar" title="Editar" class="card-btn">${ui.icon('pen')}</button>` : ''}
+        ${canDelete ? `<button type="button" data-action="delete" aria-label="Eliminar" title="Eliminar" class="card-btn card-btn--delete">${ui.icon('trash-can')}</button>` : ''}
+      </div>`;
+  };
 
   ui.toggleCatalogStatus = (endpoint, row, button, reload) =>
     ui.busy(button, async () => {

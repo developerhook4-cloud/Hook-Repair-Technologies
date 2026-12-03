@@ -7,11 +7,11 @@
   const endpoint = Hook.org('models');
   const canEdit = Hook.can('Catalogs.Update');
   const canDelete = Hook.can('Catalogs.Delete');
-  let brands = [];
 
   const state = ui.listState({
+    endpoint,
     perPage: 5,
-    search: (r, t) => ui.norm(r.name).includes(t) || ui.norm(r.brandName).includes(t),
+    error: 'No se pudieron cargar los modelos.',
     render,
   });
 
@@ -38,17 +38,18 @@
     ui.pagination(document.getElementById('pager'), { page: state.page, total: state.totalPages, onChange: (p) => state.goTo(p), layout: 'center' });
   }
 
-  async function load() {
+  const load = () => state.refresh();
+
+  async function openModal(model) {
     try {
-      const [models, brandRows] = await Promise.all([Hook.get(endpoint), Hook.get(Hook.org('brands'))]);
-      brands = brandRows.filter((b) => b.active);
-      state.set(models);
+      const brands = await Hook.activeCatalog(Hook.org('brands'));
+      showModal(model, brands);
     } catch (err) {
-      ui.error(err, 'No se pudieron cargar los modelos.');
+      ui.error(err, 'No se pudieron cargar las opciones.');
     }
   }
 
-  function openModal(model) {
+  function showModal(model, brands) {
     const editing = !!model;
     let brandId = editing ? model.brandId : null;
     const m = ui.modal(`
@@ -68,8 +69,12 @@
     const name = m.el.querySelector('[name=name]');
     const save = m.el.querySelector('[data-save]');
     const sync = () => (save.disabled = !name.value.trim() || !brandId);
+    const currentBrandMissing = editing && !brands.some((b) => b.id === model.brandId);
+    const brandChoices = currentBrandMissing
+      ? [...brands, { id: model.brandId, name: `${model.brandName} (inactiva)` }]
+      : brands;
     ui.dropdown(m.el.querySelector('#ddBrand'), {
-      items: brands.map((b) => ({ value: b.id, label: b.name })),
+      items: brandChoices.map((b) => ({ value: b.id, label: b.name })),
       value: brandId,
       placeholder: 'Seleccionar marca',
       up: true,
@@ -104,14 +109,15 @@
       name: model.name,
       onConfirm: async () => {
         await Hook.del(`${endpoint}/${model.id}`);
-        state.rows = state.rows.filter((r) => r.id !== model.id);
-        state.refresh();
+        await load();
         ui.toast('Cambios guardados');
       },
     });
   }
 
-  document.getElementById('addBtn')?.addEventListener('click', () => openModal(null));
+  const addBtn = document.getElementById('addBtn');
+  addBtn.hidden = !canEdit;
+  if (canEdit) addBtn.addEventListener('click', () => openModal(null));
   ui.bindSearch(document.getElementById('search'), state);
   load();
 })();

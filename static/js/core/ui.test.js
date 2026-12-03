@@ -7,6 +7,8 @@ const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, 'ui.js'), 'utf8');
 const context = {
   window: {},
+  setTimeout,
+  clearTimeout,
   document: {
     addEventListener: () => {},
   },
@@ -38,16 +40,30 @@ test('reactiva el registro y vuelve a cargar su listado', async () => {
   }
 });
 
-test('filtra organizaciones por nombre o correo', () => {
-  const organizations = [
-    { name: 'Taller Güemes', email: 'contacto@guemes.com' },
-    { name: 'Reparaciones Norte', email: 'ventas@norte.com' },
-  ];
+test('solicita páginas al servidor y descarta respuestas anteriores', async () => {
+  const requests = [];
+  context.window.Hook.getPage = (path, params) => new Promise((resolve) => requests.push({ path, ...params, resolve }));
+  const state = ui.listState({ endpoint: '/api/organizations', perPage: 2, render() {} });
+  const initial = state.refresh();
+  assert.equal(requests[0].path, '/api/organizations');
+  assert.equal(requests[0].pageSize, 2);
+  requests[0].resolve({ items: ['A', 'B'], total: 5 });
+  await initial;
+  assert.equal(state.totalPages, 3);
 
-  assert.equal(ui.filterOrganizations(organizations, 'GÜEMES').length, 1);
-  assert.equal(ui.filterOrganizations(organizations, 'VENTAS@').length, 1);
-  assert.equal(ui.filterOrganizations(organizations, 'inexistente').length, 0);
-  assert.equal(ui.filterOrganizations(organizations, '  ').length, 2);
+  const old = state.goTo(2);
+  state.setTerm('Güemes');
+  const sorted = state.sortBy('name');
+  assert.equal(requests[1].page, 2);
+  assert.equal(requests[2].page, 1);
+  assert.equal(requests[2].q, 'Güemes');
+  assert.equal(requests[2].sort, 'name');
+  requests[2].resolve({ items: ['Taller Güemes'], total: 1 });
+  await sorted;
+  requests[1].resolve({ items: ['C', 'D'], total: 5 });
+  await old;
+  assert.deepEqual(state.pageRows, ['Taller Güemes']);
+  assert.equal(state.totalPages, 1);
 });
 
 test('valida nombres de empresa con signos comunes', () => {

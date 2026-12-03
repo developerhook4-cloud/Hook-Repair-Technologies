@@ -9,8 +9,9 @@
   const canDelete = Hook.can('Catalogs.Delete');
 
   const state = ui.listState({
+    endpoint,
     perPage: 5,
-    search: (r, t) => ui.norm(r.name).includes(t),
+    error: 'No se pudieron cargar las marcas.',
     render,
   });
 
@@ -36,14 +37,7 @@
     ui.pagination(document.getElementById('pager'), { page: state.page, total: state.totalPages, onChange: (p) => state.goTo(p) });
   }
 
-  async function load() {
-    try {
-      const rows = await Hook.get(endpoint);
-      state.set(rows);
-    } catch (err) {
-      ui.error(err, 'No se pudieron cargar las marcas.');
-    }
-  }
+  const load = () => state.refresh();
 
   function openModal(brand) {
     const editing = !!brand;
@@ -107,7 +101,9 @@
     });
   }
 
-  document.getElementById('addBtn')?.addEventListener('click', () => openModal(null));
+  const addBtn = document.getElementById('addBtn');
+  addBtn.hidden = !canEdit;
+  if (canEdit) addBtn.addEventListener('click', () => openModal(null));
   ui.bindSearch(document.getElementById('search'), state);
   load();
 })();

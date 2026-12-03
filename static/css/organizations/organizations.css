@@ -15,6 +15,7 @@
 .org-table__table { min-width: 100%; text-align: left; white-space: nowrap; font-size: 13.5px; }
 .org-table__thead { font-family: var(--font-label); font-size: 11px !important; line-height: 16px !important; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted) !important; border-bottom: 1.5px solid var(--line); }
 .org-table__th { padding: 14px 24px; font-weight: 700; }
+.org-table__sort { font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit; white-space: nowrap; }
 .org-table__tbody tr + tr { border-top: 1px solid var(--line); }
 .org-table__row { cursor: pointer; transition: background 0.2s var(--ease-out); }
 .org-table__row:hover, .org-table__row.is-selected { background: var(--accent-soft); }
@@ -64,6 +65,7 @@
 .org-detail__add-text { display: none; padding-left: 4px; }
 @media (min-width: 640px) { .org-detail__add-text { display: inline; } }
 .org-detail__users { margin-bottom: 24px; overflow: hidden; border: 1.5px solid var(--line); border-radius: var(--radius-md); }
+.org-detail [data-users-pager] { margin: -16px 0 16px; }
 .org-detail__footer { width: 100%; padding-top: 16px; border-top: 1px solid var(--line); }
 .org-detail__actions { display: flex; flex-direction: column; gap: 12px; }
 .org-detail__actions { flex-direction: row; }

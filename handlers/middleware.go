@@ -236,7 +236,7 @@ func RequirePagePlatform() gin.HandlerFunc {
 func RequirePagePermission(permission string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !currentUser(c).Can(permission) {
-			c.Redirect(http.StatusFound, "/dashboard")
+			c.Redirect(http.StatusFound, "/dashboard?denied=1")
 			c.Abort()
 			return
 		}

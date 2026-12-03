@@ -34,13 +34,10 @@
   // Estados que se pueden elegir a mano en una orden existente
   const MANUAL_STATUS_ITEMS = NEW_STATUS_ITEMS.concat([{ value: 'Canceled', label: 'Cancelado' }]);
 
-  let products = [];
-  let suppliers = [];
-
   const state = ui.listState({
+    endpoint,
     perPage: 5,
-    search: (o, t) => String(o.purchaseOrderNumber).includes(t) || ui.norm(o.supplierName).includes(t) || ui.norm(o.userName).includes(t),
-    sortValue: (o, k) => ({ id: o.purchaseOrderNumber, date: o.createdAtUtc, user: o.userName, paymentStatus: paymentLabel(o.paymentStatus) }[k] ?? o[k]),
+    error: 'No se pudieron cargar las órdenes de compra.',
     render,
   });
 
@@ -65,19 +62,18 @@
     ui.pagination(document.getElementById('pager'), { page: state.page, total: state.totalPages, onChange: (p) => state.goTo(p), layout: 'center', goTo: false });
   }
 
-  async function load() {
+  const load = () => state.refresh();
+
+  // ── Crear orden ─────────────────────────────────────────────────────
+  async function openCreate() {
     try {
-      const [orders, prods, sups] = await Promise.all([Hook.get(endpoint), Hook.get(Hook.org('products')), Hook.get(Hook.org('suppliers')).catch(() => [])]);
-      products = prods.filter((p) => p.active);
-      suppliers = sups.filter((s) => s.active);
-      state.set(orders);
+      showCreate(await Hook.activeCatalog(Hook.org('suppliers')));
     } catch (err) {
-      ui.error(err, 'No se pudieron cargar las órdenes de compra.');
+      ui.error(err, 'No se pudieron cargar los proveedores.');
     }
   }
 
-  // ── Crear orden ─────────────────────────────────────────────────────
-  function openCreate() {
+  function showCreate(suppliers) {
     const order = { supplierId: null, lines: [], status: 'Pending', paymentStatus: 'Unpaid' };
     const today = new Date().toLocaleDateString('en-CA');
     const m = ui.modal(`
@@ -132,18 +128,14 @@
     const totalEl = m.el.querySelector('[data-total]');
     const save = m.el.querySelector('[data-save]');
 
-    const productById = (id) => products.find((p) => p.id === id);
-    const lineTotal = (l) => {
-      const p = productById(l.productId);
-      return p ? p.price * (l.quantity || 0) : 0;
-    };
+    const lineTotal = (l) => (l.product?.price || 0) * (l.quantity || 0);
 
     function sync() {
       const total = order.lines.reduce((a, l) => a + lineTotal(l), 0);
       totalEl.textContent = ui.money(total);
       const ids = order.lines.map((l) => l.productId);
       const dupes = ids.some((id, i) => id && ids.indexOf(id) !== i);
-      save.disabled = !order.supplierId || !order.lines.length || order.lines.some((l) => !l.productId || !(l.quantity >= 1)) || dupes;
+      save.disabled = !order.supplierId || !order.lines.length || order.lines.some((l) => !l.product || !(l.quantity >= 1)) || dupes;
     }
 
     function paintLines() {
@@ -171,7 +163,7 @@
             </div>
             <div class="po-line__cell po-line__cell--cost">
               <label class="label-small detail-label">Costo Un. ($)</label>
-              <input type="text" readonly value="${ui.number2(productById(l.productId) ? productById(l.productId).price : 0)}" class="input input--tight input--muted" />
+              <input type="text" readonly value="${ui.number2(l.product?.price || 0)}" class="input input--tight input--muted" />
             </div>
             <div class="po-line__cell po-line__cell--total">
               <label class="label-small detail-label">Total Línea</label>
@@ -182,11 +174,26 @@
         .join('');
       order.lines.forEach((l, i) => {
         ui.dropdown(linesEl.querySelector(`[data-dd-line="${i}"]`), {
-          items: products.map((p) => ({ value: p.id, label: p.name })),
+          loadOptions: ui.productOptions,
+          selection: l.option,
           value: l.productId,
           placeholder: 'Selecciona un producto',
-          onChange: (v) => {
-            l.productId = v;
+          onChange: async (id, option) => {
+            l.option = option;
+            l.productId = id;
+            l.product = null;
+            paintLines();
+            const current = () => m.el.isConnected && order.lines.includes(l) && l.option === option;
+            try {
+              const product = await Hook.get(Hook.org('products/' + id));
+              if (!current()) return;
+              l.product = product;
+            } catch (err) {
+              if (!current()) return;
+              l.option = null;
+              l.productId = null;
+              ui.error(err, 'No se pudo cargar el producto.');
+            }
             paintLines();
           },
         });
@@ -265,7 +272,9 @@
 
   // ── Detalle (formato de recibo) ─────────────────────────────────────
   function openDetails(order) {
-    const receivable = canEdit && RECEIVABLE.includes(ui.norm(order.status));
+    const status = ui.norm(order.status);
+    const receivable = canEdit && RECEIVABLE.includes(status);
+    const canEditStatus = canEdit && !['canceled', 'cancelled'].includes(status);
     const lines = order.lines || [];
     const m = ui.modal(
       `
@@ -287,7 +296,7 @@
             ${statusPill(order.status)}
           </div>
           ${
-            canEdit
+            canEditStatus
               ? `<div class="receipt__status">
                    ${ui.ddField({ label: 'Estado del pago', id: 'ddEditPay' })}
                    ${ui.ddField({ label: 'Estado de la orden', id: 'ddEditStatus' })}
@@ -335,13 +344,24 @@
     const saveStatus = m.el.querySelector('[data-save-status]');
     if (saveStatus) {
       const edit = { status: order.status, paymentStatus: order.paymentStatus };
-      const locked = ['received', 'receivedpartially', 'inrma'].includes(ui.norm(order.status));
+      const locked = ['received', 'receivedpartially', 'inrma'].includes(status);
       const syncStatus = () => (saveStatus.disabled = edit.status === order.status && edit.paymentStatus === order.paymentStatus);
-      ui.dropdown(m.el.querySelector('#ddEditPay'), { items: PAYMENT_ITEMS, value: edit.paymentStatus, onChange: (v) => ((edit.paymentStatus = v), syncStatus()) });
+      const ddEditPay = ui.dropdown(m.el.querySelector('#ddEditPay'), {
+        items: PAYMENT_ITEMS, value: edit.paymentStatus, onChange: (v) => ((edit.paymentStatus = v), syncStatus()),
+      });
       const ddEditStatus = ui.dropdown(m.el.querySelector('#ddEditStatus'), {
         items: locked ? [{ value: order.status, label: statusOf(order.status)[0] }] : MANUAL_STATUS_ITEMS,
         value: edit.status,
-        onChange: (v) => ((edit.status = v), syncStatus()),
+        onChange: (v) => {
+          edit.status = v;
+          const canceling = v === 'Canceled';
+          if (canceling) {
+            edit.paymentStatus = order.paymentStatus;
+            ddEditPay.setValue(edit.paymentStatus);
+          }
+          ddEditPay.setDisabled(canceling);
+          syncStatus();
+        },
       });
       ddEditStatus.setDisabled(locked);
       saveStatus.addEventListener('click', () =>
@@ -455,8 +475,8 @@
     );
   }
 
-  function exportCSV() {
-    ui.downloadCSV('ordenes-de-compra.csv', [
+  function exportCSV(event) {
+    ui.exportListCSV(event.currentTarget, 'ordenes-de-compra.csv', [
       { label: 'ID', value: (o) => o.purchaseOrderNumber },
       { label: 'Fecha', value: (o) => ui.date(o.createdAtUtc) },
       { label: 'Proveedor', value: (o) => o.supplierName },
@@ -464,7 +484,7 @@
       { label: 'Estado del pago', value: (o) => paymentLabel(o.paymentStatus) },
       { label: 'Estado de la orden', value: (o) => statusOf(o.status)[0] },
       { label: 'Total', value: (o) => o.total },
-    ], state.processed);
+    ], state);
   }
 
   const addBtn = document.getElementById('addBtn');
