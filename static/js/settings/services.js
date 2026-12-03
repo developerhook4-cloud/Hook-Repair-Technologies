@@ -6,6 +6,11 @@
   const esc = ui.esc;
   const endpoint = Hook.org('services');
 
+  const PRICE_MAX = 999999999.99;
+  const PRICE_ATTRS = `min="0" max="${PRICE_MAX}" step="0.01"`;
+  // Precio válido: entre 0 y 999,999,999.99 con máximo 2 decimales.
+  const priceOk = (v) => v !== '' && Number(v) >= 0 && Number(v) <= PRICE_MAX && /^\d+(\.\d{1,2})?$/.test(String(v).trim());
+
   const deviceName = (s) => `${s.brandName || ''} ${s.modelName || ''}`.trim() || 'General';
 
   const state = ui.listState({
@@ -78,9 +83,9 @@
             ${ui.ddField({ label: 'Marca (Opcional)', id: 'ddBrand' })}
             ${ui.ddField({ label: 'Modelo (Opcional)', id: 'ddModel', span: true })}
             <div class="form-divider"></div>
-            ${ui.field({ label: 'Precio', name: 'price', type: 'number', value: editing ? service.retailPrice : '', placeholder: '0.00', required: true, prefix: '$' })}
-            ${ui.field({ label: 'Precio Público', name: 'publicPrice', type: 'number', value: editing ? service.publicPrice : '', placeholder: '0.00', required: true, prefix: '$' })}
-            ${ui.field({ label: 'Precio Distribuidor', name: 'distributorPrice', type: 'number', value: editing ? service.distributorPrice : '', placeholder: '0.00', required: true, prefix: '$' })}
+            ${ui.field({ label: 'Precio', name: 'price', type: 'number', value: editing ? service.retailPrice : '', placeholder: '0.00', required: true, prefix: '$', extra: PRICE_ATTRS })}
+            ${ui.field({ label: 'Precio Público', name: 'publicPrice', type: 'number', value: editing ? service.publicPrice : '', placeholder: '0.00', required: true, prefix: '$', extra: PRICE_ATTRS })}
+            ${ui.field({ label: 'Precio Distribuidor', name: 'distributorPrice', type: 'number', value: editing ? service.distributorPrice : '', placeholder: '0.00', required: true, prefix: '$', extra: PRICE_ATTRS })}
           </div>
         </div>
         <div class="modal-footer modal-footer--soft">
@@ -125,7 +130,7 @@
 
     const valid = () => {
       const f = ui.formValues(form);
-      return f.name.trim() !== '' && f.price !== '' && f.publicPrice !== '' && f.distributorPrice !== '';
+      return f.name.trim() !== '' && priceOk(f.price) && priceOk(f.publicPrice) && priceOk(f.distributorPrice);
     };
     form.addEventListener('input', () => (save.disabled = !valid()));
     save.disabled = !valid();
