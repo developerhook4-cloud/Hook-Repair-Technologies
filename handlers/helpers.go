@@ -47,10 +47,26 @@ func respondError(c *gin.Context, err error, what string) {
 	}
 }
 
+// msgBodyTooLarge — respuesta 413 (KAN-158).
+const msgBodyTooLarge = "El cuerpo de la petición es demasiado grande."
+
+// bodyTooLarge responde 413 si err viene de superar el límite de BodyLimit.
+func bodyTooLarge(c *gin.Context, err error) bool {
+	var mbe *http.MaxBytesError
+	if !errors.As(err, &mbe) {
+		return false
+	}
+	problem(c, http.StatusRequestEntityTooLarge, "Payload too large", msgBodyTooLarge)
+	return true
+}
+
 // bindJSON lee el cuerpo como JSON; si está mal formado responde 400.
 func bindJSON(c *gin.Context, dst any) bool {
 	dec := json.NewDecoder(c.Request.Body)
 	if err := dec.Decode(dst); err != nil {
+		if bodyTooLarge(c, err) {
+			return false
+		}
 		var ve *models.ValidationError
 		if errors.As(err, &ve) {
 			problem(c, http.StatusBadRequest, "Invalid request", ve.Msg)
@@ -72,7 +88,13 @@ func statusFromRequest(c *gin.Context, def bool) (bool, bool) {
 			return v == "true" || v == "1", true
 		}
 	}
-	body, _ := io.ReadAll(c.Request.Body)
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		if !bodyTooLarge(c, err) {
+			problem(c, http.StatusBadRequest, "Invalid request", "El cuerpo de la petición no es válido.")
+		}
+		return false, false
+	}
 	if len(body) == 0 {
 		return def, true
 	}

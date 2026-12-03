@@ -243,3 +243,42 @@ func RequirePagePermission(permission string) gin.HandlerFunc {
 		c.Next()
 	}
 }
+
+// MaxBodyBytes — tope del cuerpo de cualquier petición (KAN-158).
+const MaxBodyBytes = 1 << 20 // 1 MiB
+
+// BodyLimit rechaza cuerpos mayores a maxBytes: 413 si el Content-Length ya lo
+// delata; si no viene (chunked), MaxBytesReader corta al leer y bindJSON /
+// statusFromRequest responden 413.
+func BodyLimit(maxBytes int64) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if c.Request.ContentLength > maxBytes {
+			problem(c, http.StatusRequestEntityTooLarge, "Payload too large", msgBodyTooLarge)
+			return
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)
+		c.Next()
+	}
+}
+
+// NoStore evita que el navegador o un proxy guarden páginas y respuestas de
+// la API (llevan datos de la sesión).
+func NoStore() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
+		c.Next()
+	}
+}
+
+// StaticCache pone Cache-Control a /static: con ?v=<build> (lo agrega el
+// helper de plantillas "asset") el archivo es inmutable; sin versión, 1 hora.
+func StaticCache() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if c.Query("v") != "" {
+			c.Header("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			c.Header("Cache-Control", "public, max-age=3600")
+		}
+		c.Next()
+	}
+}
