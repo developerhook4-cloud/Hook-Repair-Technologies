@@ -1138,14 +1138,21 @@
   };
 
   /**
+   * Celda de CSV segura (KAN-166): si empieza con = + - @ tab o CR, Excel y
+   * Sheets la toman como fórmula; se antepone ' para que sea texto.
+   */
+  ui.csvCell = function (v) {
+    let s = v === null || v === undefined ? '' : String(v);
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return /[",\n\r;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+
+  /**
    * Descarga un CSV (se abre bien en Excel: UTF-8 con BOM).
    * columns: [{ label, value(row) }]
    */
   ui.downloadCSV = function (filename, columns, rows) {
-    const cell = (v) => {
-      const s = v === null || v === undefined ? '' : String(v);
-      return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-    };
+    const cell = ui.csvCell;
     const lines = [columns.map((c) => cell(c.label)).join(',')].concat(rows.map((r) => columns.map((c) => cell(c.value(r))).join(',')));
     const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
