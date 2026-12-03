@@ -91,9 +91,9 @@
           <h4 class="label-normal role-row__name">${esc(r.name)}</h4>
           <p class="body-normal role-row__perms">${esc(displayPerms(r.permissions))}</p>
         </div>
-        ${canDelete && !isLocked(r) ? `<button type="button" data-action="delete" title="Eliminar" class="card-btn card-btn--delete">${ui.icon('trash-can')}</button>` : ''}
+        ${ui.cardButtons({ canEdit: canEditRole(r), canDelete: canDelete && !isLocked(r) })}
       </div>`,
-    onAction: (action, r) => action === 'delete' && openDelete(r),
+    onAction: (action, r) => (action === 'edit' ? openRename(r) : action === 'delete' ? openDelete(r) : null),
   });
 
   function renderRoles() {
@@ -281,6 +281,44 @@
           load(true);
         } catch (err) {
           ui.error(err, 'Error al crear rol');
+        }
+      })
+    );
+  }
+
+  // Renombrar un rol (KAN-154): al omitir permisos, el servidor conserva los
+  // actuales. Un rol protegido o el propio no se edita.
+  function openRename(role) {
+    if (!canEditRole(role)) return;
+    const m = ui.modal(`
+      <div class="modal-card modal-card--md">
+        ${ui.modalHeader('Renombrar rol')}
+        <div class="role-modal__name">
+          <label class="label-normal field__label">Nombre del rol <span class="req">*</span></label>
+          <input type="text" name="name" maxlength="100" value="${esc(role.name)}" class="input role-modal__input" />
+        </div>
+        <div class="modal-footer">
+          <button type="button" data-close class="btn btn--soft">Cancelar</button>
+          <button type="button" data-save class="btn btn--primary">Guardar</button>
+        </div>
+      </div>`);
+    const name = m.el.querySelector('[name=name]');
+    const save = m.el.querySelector('[data-save]');
+    const sync = () => {
+      const value = name.value.trim();
+      save.disabled = !value || value === role.name;
+    };
+    name.addEventListener('input', sync);
+    sync();
+    save.addEventListener('click', () =>
+      ui.busy(save, async () => {
+        try {
+          await Hook.put(`${endpoint}/${role.id}`, { name: name.value.trim() });
+          m.close();
+          ui.toast('Cambios guardados');
+          load(true);
+        } catch (err) {
+          ui.error(err, 'Error al renombrar el rol');
         }
       })
     );
