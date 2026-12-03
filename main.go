@@ -129,9 +129,9 @@ func setupRouter() *gin.Engine {
 		pages.GET("/dashboard", h.Page("dashboard", "Dashboard", ""))
 		pages.GET("/organizations", h.RequirePagePlatform(), h.RequirePagePermission(models.ViewOrganizations),
 			h.Page("organizations", "Organizaciones", "/static/js/organizations/organizations.js"))
-		pages.GET("/point-of-sale", h.ComingSoon("Punto de venta", ""))
-		pages.GET("/repairs", h.ComingSoon("Reparaciones", ""))
-		pages.GET("/reports", h.ComingSoon("Reportes", ""))
+		pages.GET("/point-of-sale", h.RequirePagePermission(models.ViewPos), h.ComingSoon("Punto de venta", ""))
+		pages.GET("/repairs", h.RequirePagePermission(models.ViewRepairs), h.ComingSoon("Reparaciones", ""))
+		pages.GET("/reports", h.RequirePagePermission(models.ViewReports), h.ComingSoon("Reportes", ""))
 
 		// Inventario
 		pages.GET("/inventory", h.Redirect("/inventory/products"))
@@ -160,14 +160,14 @@ func setupRouter() *gin.Engine {
 			h.SettingsPage("settings-suppliers", "Proveedores", "/static/js/settings/suppliers.js"))
 		st.GET("/inventory/categories", h.RequirePagePermission(models.ViewCatalogs),
 			h.SettingsPage("settings-categories", "Categorías", "/static/js/settings/categories.js"))
-		st.GET("/inventory/brands", h.RequirePagePermission(models.ViewDevices),
+		st.GET("/inventory/brands", h.RequirePagePermission(models.ViewCatalogs),
 			h.SettingsPage("settings-brands", "Marcas", "/static/js/settings/brands.js"))
-		st.GET("/inventory/models", h.RequirePagePermission(models.ViewDevices),
+		st.GET("/inventory/models", h.RequirePagePermission(models.ViewCatalogs),
 			h.SettingsPage("settings-models", "Modelos", "/static/js/settings/models.js"))
 		st.GET("/repairs/services", h.RequirePagePermission(models.ViewServices),
 			h.SettingsPage("settings-services", "Servicios", "/static/js/settings/services.js"))
-		st.GET("/repairs/statuses", h.ComingSoon("Estados de reparación", "settings"))
-		st.GET("/registers", h.ComingSoon("Cajas", "settings"))
+		st.GET("/repairs/statuses", h.RequirePagePermission(models.ViewRepairStatus), h.ComingSoon("Estados de reparación", "settings"))
+		st.GET("/registers", h.RequirePagePermission(models.ViewPos), h.ComingSoon("Cajas", "settings"))
 	}
 
 	// ── API de autenticación ───────────────────────────────────────────

@@ -22,7 +22,7 @@
       { key: 'roleName', label: 'Rol', width: 250 },
       { key: 'active', label: 'Estado', width: 150, render: (u) => ui.statusPill(u.active), text: (u) => (u.active ? 'Activo' : 'Inactivo') },
     ],
-    actions: (u) => ui.actionBtn('edit', 'pen', 'Editar') + (Hook.user && u.id === Hook.user.id ? '' : ui.actionBtn('delete', 'trash-can', 'Eliminar')),
+    actions: (u) => (Hook.can('Users.Update') ? ui.actionBtn('edit', 'pen', 'Editar') : '') + (Hook.can('Users.Delete') && !(Hook.user && u.id === Hook.user.id)? ui.actionBtn('delete', 'trash-can', 'Eliminar'): ''),
     onAction: (action, u) => (action === 'edit' ? openModal(u) : action === 'delete' ? openDelete(u) : null),
   });
 
@@ -156,7 +156,9 @@
     });
   }
 
-  document.getElementById('addBtn').addEventListener('click', () => openModal(null));
+  const addBtn = document.getElementById('addBtn');
+  addBtn.hidden = !Hook.can('Users.Update');
+  if (!addBtn.hidden) addBtn.addEventListener('click', () => openModal(null));
   ui.bindSearch(document.getElementById('search'), state);
   load();
 })();

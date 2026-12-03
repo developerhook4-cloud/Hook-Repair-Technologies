@@ -21,12 +21,13 @@ type SidebarSub struct {
 
 // SidebarItem — opción del menú lateral (con o sin subopciones).
 type SidebarItem struct {
-	Label    string
-	Icon     string // nombre del ícono de Font Awesome sin "fa-" (p. ej. "building")
-	Route    string
-	Subs     []SidebarSub
-	Active   bool
-	Expanded bool
+	Label      string
+	Icon       string // nombre del ícono de Font Awesome sin "fa-" (p. ej. "building")
+	Route      string
+	Permission string
+	Subs       []SidebarSub
+	Active     bool
+	Expanded   bool
 }
 
 // Sidebar — menú lateral de Configuración o Inventario.
@@ -38,15 +39,16 @@ type Sidebar struct {
 
 // PageData — lo que reciben todos los templates de páginas.
 type PageData struct {
-	Title       string
-	User        *models.SessionUser
-	SessionJSON template.JS
-	Sidebar     *Sidebar
-	Script      string   // JS propio de la página (/static/js/...)
-	Styles      []string // CSS propio de la página (/static/css/...)
-	Heading     string   // título para "Próximamente"
-	Description string   // texto corto bajo el título de la página
-	Path        string
+	Title            string
+	User             *models.SessionUser
+	SessionJSON      template.JS
+	Sidebar          *Sidebar
+	Script           string   // JS propio de la página (/static/js/...)
+	Styles           []string // CSS propio de la página (/static/css/...)
+	Heading          string   // título para "Próximamente"
+	Description      string   // texto corto bajo el título de la página
+	Path             string
+	PermissionDenied bool
 }
 
 // Can — para usar en los templates: {{if .Can "Inventory.View"}}.
@@ -67,14 +69,15 @@ func settingsMenu() []SidebarItem {
 		}},
 		{Label: "Inventario", Icon: "boxes-stacked", Subs: []SidebarSub{
 			{Label: "Categorías", Route: "/settings/inventory/categories", Permission: models.ViewCatalogs},
-			{Label: "Marcas", Route: "/settings/inventory/brands", Permission: models.ViewDevices},
-			{Label: "Modelos", Route: "/settings/inventory/models", Permission: models.ViewDevices},
+			{Label: "Marcas", Route: "/settings/inventory/brands", Permission: models.ViewCatalogs},
+			{Label: "Modelos", Route: "/settings/inventory/models", Permission: models.ViewCatalogs},
 		}},
 		{Label: "Reparaciones", Icon: "wrench", Subs: []SidebarSub{
 			{Label: "Servicios", Route: "/settings/repairs/services", Permission: models.ViewServices},
-			{Label: "Estados", Route: "/settings/repairs/statuses"},
+			{Label: "Estados", Route: "/settings/repairs/statuses", Permission: models.ViewRepairStatus},
 		}},
-		{Label: "Cajas", Icon: "cash-register", Route: "/settings/registers"},
+
+		{Label: "Cajas", Icon: "cash-register", Route: "/settings/registers", Permission: models.ViewPos},
 	}
 }
 
@@ -97,6 +100,9 @@ func inventoryMenu() []SidebarItem {
 func buildSidebar(title, icon string, items []SidebarItem, path string, u *models.SessionUser) *Sidebar {
 	out := make([]SidebarItem, 0, len(items))
 	for _, it := range items {
+		if it.Permission != "" && !u.Can(it.Permission) {
+			continue
+		}
 		if len(it.Subs) > 0 {
 			subs := make([]SidebarSub, 0, len(it.Subs))
 			for _, s := range it.Subs {
@@ -175,6 +181,7 @@ var pageDescriptions = map[string]string{
 func newPage(c *gin.Context, tmpl, title, script string) PageData {
 	u := currentUser(c)
 	p := PageData{Title: title, User: u, SessionJSON: sessionJSON(u), Script: script, Path: c.Request.URL.Path, Description: pageDescriptions[tmpl]}
+	p.PermissionDenied = c.Query("denied") == "1"
 	if css, ok := pageStyles[tmpl]; ok {
 		p.Styles = []string{css}
 	}

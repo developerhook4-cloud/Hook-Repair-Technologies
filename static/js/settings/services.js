@@ -28,7 +28,9 @@
       { key: 'publicPrice', label: 'Precio Público', width: 140, sort: 'publicPrice', cellClass: 'data-table__td--price', render: (s) => ui.money(s.publicPrice), text: (s) => ui.money(s.publicPrice) },
       { key: 'distributorPrice', label: 'Precio Distribuidor', width: 160, sort: 'distributorPrice', render: (s) => ui.money(s.distributorPrice), text: (s) => ui.money(s.distributorPrice) },
     ],
-    actions: () => ui.actionBtn('edit', 'pen', 'Editar') + ui.actionBtn('delete', 'trash-can', 'Eliminar'),
+    actions: () =>
+      (Hook.can('Services.Update') ? ui.actionBtn('edit', 'pen', 'Editar') : '') +
+      (Hook.can('Services.Delete') ? ui.actionBtn('delete', 'trash-can', 'Eliminar') : ''),
     onAction: (action, s) => (action === 'edit' ? openModal(s) : action === 'delete' ? openDelete(s) : null),
   });
 
@@ -167,7 +169,9 @@
     });
   }
 
-  document.getElementById('addBtn').addEventListener('click', () => openModal(null));
+  const addBtn = document.getElementById('addBtn');
+addBtn.hidden = !Hook.can('Services.Update');
+if (!addBtn.hidden) addBtn.addEventListener('click', () => openModal(null));
   ui.bindSearch(document.getElementById('search'), state);
   load();
 })();

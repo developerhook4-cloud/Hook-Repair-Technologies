@@ -1,8 +1,15 @@
 {{define "dashboard"}}{{template "app-start" .}}
+{{if .PermissionDenied}}
+<div class="page-card" role="alert">
+  No tienes permiso para acceder a esa sección.
+</div>
+{{end}}
 <section class="page-card dashboard-empty">
   <div class="dashboard-empty__icon"><i class="fa-solid fa-chart-simple"></i></div>
   <h2 class="dashboard-empty__title">Muy pronto verás aquí el resumen del taller</h2>
   <p class="dashboard-empty__text">Ventas del día, reparaciones en curso y productos por agotarse. Mientras tanto, entra a Inventario desde el menú.</p>
+  {{if .Can "Inventory.View"}}
   <a href="/inventory" class="btn btn--primary">Ir a Inventario</a>
+  {{end}}
 </section>
 {{template "app-end" .}}{{end}}

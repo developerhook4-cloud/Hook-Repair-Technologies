@@ -22,7 +22,10 @@
           <h4 class="label-normal card-row__title">${esc(c.name)}</h4>
           ${c.icon ? `<i class="${esc(c.icon)} card-row__glyph"></i>` : ''}
         </div>
-        ${ui.cardButtons()}
+        ${ui.cardButtons({
+          canEdit: Hook.can('Catalogs.Update'),
+          canDelete: Hook.can('Catalogs.Delete'),
+        })}
       </div>`,
     onAction: (action, c) => (action === 'edit' ? openModal(c) : openDelete(c)),
   });
@@ -155,7 +158,9 @@
     });
   }
 
-  document.getElementById('addBtn').addEventListener('click', () => openModal(null));
+  const addBtn = document.getElementById('addBtn');
+  addBtn.hidden = !Hook.can('Catalogs.Update');
+  if (!addBtn.hidden) addBtn.addEventListener('click', () => openModal(null));
   ui.bindSearch(document.getElementById('search'), state);
   load();
 })();

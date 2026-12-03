@@ -5,6 +5,8 @@
   const { ui } = Hook;
   const esc = ui.esc;
   const endpoint = Hook.org('roles');
+  const canUpdate = Hook.can('Roles.Update');
+  const canDelete = Hook.can('Roles.Delete');
 
   const MODULES = {
     Organizations: 'Organizaciones',
@@ -14,7 +16,7 @@
     Repairs: 'Reparaciones',
     Inventory: 'Inventario',
     Customers: 'Clientes',
-    Suppliers: 'Distribuidores',
+    Suppliers: 'Proveedores',
     Catalogs: 'Catálogos',
     Devices: 'Dispositivos',
     Services: 'Servicios',
@@ -86,7 +88,7 @@
           <h4 class="label-normal role-row__name">${esc(r.name)}</h4>
           <p class="body-normal role-row__perms">${esc(displayPerms(r.permissions))}</p>
         </div>
-        <button type="button" data-action="delete" title="Eliminar" class="card-btn card-btn--delete">${ui.icon('trash-can')}</button>
+        ${canDelete ? `<button type="button" data-action="delete" title="Eliminar" class="card-btn card-btn--delete">${ui.icon('trash-can')}</button>` : ''}
       </div>`,
     onAction: (action, r) => action === 'delete' && openDelete(r),
   });
@@ -118,7 +120,7 @@
       .map((r, i) => [r, i])
       .filter(([r]) => !term || r.label.toLowerCase().includes(term) || r.module.toLowerCase().includes(term));
     listEl.innerHTML = rows.length
-      ? rows.map(([r, i]) => permRow(r, i)).join('')
+      ? rows.map(([r, i]) => permRow(r, i, !canUpdate)).join('')
       : '<p class="body-normal perms-empty">No hay permisos que coincidan.</p>';
     syncPermsSave();
   }
@@ -193,6 +195,8 @@
   });
 
   const saveBtn = document.getElementById('savePerms');
+  saveBtn.hidden = !canUpdate;
+  document.getElementById('cancelPerms').hidden = !canUpdate;
   saveBtn.addEventListener('click', () =>
     ui.busy(saveBtn, async () => {
       if (!selectedRole) return;
@@ -289,7 +293,9 @@
     });
   }
 
-  document.getElementById('addRoleBtn').addEventListener('click', openAdd);
+  const addRoleBtn = document.getElementById('addRoleBtn');
+  addRoleBtn.hidden = !canUpdate;
+  if (canUpdate) addRoleBtn.addEventListener('click', openAdd);
   ui.bindSearch(document.getElementById('searchRoles'), state);
   paintTabs();
   load(false);

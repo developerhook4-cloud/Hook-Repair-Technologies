@@ -617,11 +617,15 @@
   };
 
   /** Botones de editar / eliminar de las listas de tarjetas. */
-  ui.cardButtons = () => `
-    <div class="card-actions">
-      <button type="button" data-action="edit" title="Editar" class="card-btn">${ui.icon('pen')}</button>
-      <button type="button" data-action="delete" title="Eliminar" class="card-btn card-btn--delete">${ui.icon('trash-can')}</button>
-    </div>`;
+  ui.cardButtons = ({ canEdit = true, canDelete = true } = {}) => {
+    if (!canEdit && !canDelete) return '';
+
+    return `
+      <div class="card-actions">
+        ${canEdit ? `<button type="button" data-action="edit" title="Editar" class="card-btn">${ui.icon('pen')}</button>` : ''}
+        ${canDelete ? `<button type="button" data-action="delete" title="Eliminar" class="card-btn card-btn--delete">${ui.icon('trash-can')}</button>` : ''}
+      </div>`;
+  };
 
   /** Botones de acción de tabla (lápiz / basura / …). */
   ui.actionBtn = (action, iconName, title) =>
