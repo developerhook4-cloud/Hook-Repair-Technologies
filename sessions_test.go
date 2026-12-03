@@ -198,7 +198,7 @@ func TestLimiteDeLoginPorEmail(t *testing.T) {
 	ip := "198.51.100.10"
 	ghost := "fantasma" + unique() + "@ejemplo.com" // no existe
 
-	// 4 fallos + 1 login correcto: el correcto limpia el contador de ESE email.
+	// 4 fallos + 1 login correcto: el correcto limpia el contador de ESE email+IP.
 	for i := 0; i < 4; i++ {
 		if rec := a.loginRaw(ip, email, "mala"); rec.Code != http.StatusUnauthorized {
 			t.Fatalf("fallo %d: %d", i+1, rec.Code)
@@ -213,13 +213,13 @@ func TestLimiteDeLoginPorEmail(t *testing.T) {
 			t.Fatalf("fallo %d tras limpiar: %d", i+1, rec.Code)
 		}
 	}
-	// Bloqueado: 429 incluso con la contraseña correcta.
+	// Bloqueado (email+IP): 429 incluso con la contraseña correcta.
 	if rec := a.loginRaw(ip, email, testPassword); rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("email bloqueado: %d, quiero 429", rec.Code)
 	}
-	// Otra IP, mismo email: sigue bloqueado (el contador es por email).
-	if rec := a.loginRaw("198.51.100.11", email, testPassword); rec.Code != http.StatusTooManyRequests {
-		t.Fatalf("email bloqueado desde otra IP: %d, quiero 429", rec.Code)
+	// Otra IP, mismo email: NO queda bloqueado (el contador es por email+IP, KAN-155).
+	if rec := a.loginRaw("198.51.100.11", email, testPassword); rec.Code != http.StatusOK {
+		t.Fatalf("email desde otra IP: %d, quiero 200", rec.Code)
 	}
 	// Otro email desde la misma IP no queda bloqueado por eso.
 	_, other, _ := s.basico(t)

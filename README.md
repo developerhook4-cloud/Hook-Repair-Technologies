@@ -67,6 +67,15 @@ y `/api/:orgId/goods-receipts` acepta `purchaseOrderId`.
 
 - Variables del servicio: `MYSQL_URL=${{MySQL.MYSQL_URL}}`, `SESSION_SECRET`,
   `COOKIE_SECURE=true` y, la primera vez, `SEED_ADMIN_PASSWORD`.
+- `TRUSTED_PROXIES` (recomendada en Railway): lista separada por comas de
+  CIDR o IP del proxy que se interpone (p. ej. `100.64.0.0/10,10.0.0.0/8`).
+  De ahí se cree `X-Forwarded-For` (IP real del cliente, que usa el límite de
+  login) y `X-Forwarded-Host`. Vacía = no se confía en nadie: se usa la IP de la
+  conexión y nadie puede falsear la suya, pero tras Railway todos los clientes
+  compartirían la IP del proxy; en producción se avisa en el log al arrancar.
+- `LOG_PROXY_DEBUG=1` (temporal): anota en el log, por petición a `/health`,
+  `RemoteIP`, `X-Forwarded-For` y `X-Real-IP` para saber qué poner en
+  `TRUSTED_PROXIES`. Quitar al terminar.
 - Railway detecta `go.mod` y compila solo. `PORT` lo pone Railway.
 - Despliegue continuo: cada push a `main` se despliega solo, pero Railway
   espera a que el CI de GitHub (`test`) pase (*Wait for CI*). Si el CI falla,
@@ -138,7 +147,7 @@ Todo bajo `/api`: `/api/auth/*`, `/api/organizations…` y, por organización,
 `/api/{orgId}/roles|users|categories|brands|models|services|clients|suppliers|products|inventory/movements|purchase-orders|goods-receipts`.
 Permisos con formato `Módulo.Acción` (`Inventory.View`, `Customers.Update`, …).
 El login deja una cookie de sesión HttpOnly (`hook_session`).
-Cerrar sesión, cambiar la contraseña, desactivar o eliminar a un usuario invalida
+Cerrar sesión, cambiar la contraseña o el email, desactivar o eliminar a un usuario invalida
 todas sus cookies ya emitidas (`users.session_version`). Las peticiones POST/PUT/PATCH/DELETE
 a `/api/*` y `POST /logout` deben traer `Origin` (o `Referer`) del mismo host; si no, 403.
 `GET /logout` ya no cierra sesión: salir es `POST /logout` o `POST /api/auth/logout`.

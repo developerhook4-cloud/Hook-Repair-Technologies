@@ -1,9 +1,11 @@
 package handlers
 
 import (
+	"log"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 
@@ -45,36 +47,91 @@ func SecurityHeaders() gin.HandlerFunc {
 	}
 }
 
-// TrustedProxies — redes de los proxies de confianza (Railway y cualquier proxy
-// interno). main.go las pasa a gin.SetTrustedProxies; aquí se usan para decidir
-// si se cree en X-Forwarded-Host.
-var TrustedProxies = []string{"10.0.0.0/8", "100.64.0.0/10", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.1"}
+// TrustedProxies — proxies de confianza, de la variable TRUSTED_PROXIES (lista
+// separada por comas de CIDR o IP sueltas). main.go la pasa a
+// gin.SetTrustedProxies; aquí se usa también para decidir si se cree en
+// X-Forwarded-Host. Vacía (nil) = no se confía en nadie: gin usa la IP de la
+// conexión (RemoteIP) y nadie puede falsear su IP con X-Forwarded-For (KAN-155).
+// Detrás de Railway hay que configurarla o todos los clientes compartirán la IP
+// del proxy; LOG_PROXY_DEBUG=1 ayuda a descubrir qué IP llega.
+var TrustedProxies = parseTrustedProxies(os.Getenv("TRUSTED_PROXIES"))
 
-var trustedNets = sync.OnceValue(func() []*net.IPNet {
+func init() {
+	if env.IsProduction() && len(TrustedProxies) == 0 {
+		log.Print("AVISO: TRUSTED_PROXIES vacío en producción: se usa la IP de la conexión (la del proxy) como IP del cliente; el límite de login por IP quedaría compartido. Configúralo con la red del proxy.")
+	}
+}
+
+// parseTrustedProxies convierte "10.0.0.0/8, 1.2.3.4" en una lista de entradas
+// válidas (CIDR o IP sin máscara); ignora vacías y basura. nil si no queda ninguna.
+func parseTrustedProxies(raw string) []string {
+	var out []string
+	for _, s := range strings.Split(raw, ",") {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			continue
+		}
+		if strings.Contains(s, "/") {
+			if _, _, err := net.ParseCIDR(s); err != nil {
+				continue
+			}
+		} else if net.ParseIP(s) == nil {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// netsFrom pasa las entradas (CIDR o IP sueltas) a redes.
+func netsFrom(entries []string) []*net.IPNet {
 	var nets []*net.IPNet
-	for _, s := range TrustedProxies {
+	for _, s := range entries {
 		if !strings.Contains(s, "/") {
-			s += "/32"
+			if ip := net.ParseIP(s); ip != nil && ip.To4() != nil {
+				s += "/32"
+			} else {
+				s += "/128"
+			}
 		}
 		if _, n, err := net.ParseCIDR(s); err == nil {
 			nets = append(nets, n)
 		}
 	}
 	return nets
-})
+}
 
-// fromTrustedProxy dice si la conexión directa viene de un proxy de confianza.
-func fromTrustedProxy(c *gin.Context) bool {
-	ip := net.ParseIP(c.RemoteIP())
+func netsContain(nets []*net.IPNet, ip net.IP) bool {
 	if ip == nil {
 		return false
 	}
-	for _, n := range trustedNets() {
+	for _, n := range nets {
 		if n.Contains(ip) {
 			return true
 		}
 	}
 	return false
+}
+
+var trustedNets = sync.OnceValue(func() []*net.IPNet { return netsFrom(TrustedProxies) })
+
+// ProxyDebug — diagnóstico temporal: con LOG_PROXY_DEBUG=1 anota en el log, una
+// vez por petición a /health, la IP de la conexión y los encabezados
+// X-Forwarded-For y X-Real-IP, para saber qué rango poner en TRUSTED_PROXIES.
+// Sin la variable no hace nada. Hay que quitarlo cuando ya esté configurado.
+func ProxyDebug() gin.HandlerFunc {
+	on := os.Getenv("LOG_PROXY_DEBUG") == "1"
+	return func(c *gin.Context) {
+		if on && c.Request.URL.Path == "/health" {
+			log.Printf("proxy-debug: RemoteIP=%s X-Forwarded-For=%q X-Real-IP=%q", c.RemoteIP(), c.GetHeader("X-Forwarded-For"), c.GetHeader("X-Real-IP"))
+		}
+		c.Next()
+	}
+}
+
+// fromTrustedProxy dice si la conexión directa viene de un proxy de confianza.
+func fromTrustedProxy(c *gin.Context) bool {
+	return netsContain(trustedNets(), net.ParseIP(c.RemoteIP()))
 }
 
 // hostOf saca el host (con puerto) de un Origin o Referer; "" si no es una URL válida.

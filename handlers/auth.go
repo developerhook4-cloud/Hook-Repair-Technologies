@@ -14,21 +14,28 @@ import (
 )
 
 // ── Límite de intentos de login ────────────────────────────────────────
-// Solo cuentan los intentos fallidos, en dos contadores independientes:
-//   - por email normalizado: 5 fallos cada 15 minutos (frena el adivinar la
-//     contraseña de una cuenta, desde una o varias IP);
+// Solo cuentan los intentos fallidos, en tres contadores independientes:
+//   - por par email+IP: 5 fallos cada 15 minutos (frena el adivinar la
+//     contraseña de una cuenta desde un mismo origen). Es por par para que un
+//     atacante no pueda bloquear a la víctima real fallando a propósito su
+//     correo desde otra IP (KAN-155);
+//   - por email, global: 50 fallos cada 15 minutos sumando todas las IP (tope
+//     contra ataques distribuidos que usan muchas IP para un mismo correo);
 //   - por IP: 20 fallos cada 15 minutos (más holgado para no bloquear a una
 //     oficina entera que comparte salida a internet).
 //
-// Un login correcto solo limpia el contador de SU email, nunca el de la IP: si
-// no, alternar fallos con un login propio daría intentos ilimitados.
+// Un login correcto solo limpia el contador de SU par email+IP, nunca el de la
+// IP ni el global: si no, alternar fallos con un login propio daría intentos
+// ilimitados. La IP es c.ClientIP(): solo es fiable si TRUSTED_PROXIES describe
+// bien al proxy (ver TrustedProxies).
 // El bloqueo por email responde igual exista o no la cuenta (no revela cuáles
 // correos están registrados). Los contadores viven en memoria (se pierden al
 // reiniciar) y las entradas vencidas se barren para que los mapas no crezcan.
 
 const (
-	loginMaxFailsEmail = 5
-	loginMaxFailsIP    = 20
+	loginMaxFailsEmail       = 5
+	loginMaxFailsEmailGlobal = 50
+	loginMaxFailsIP          = 20
 	loginWindow        = 15 * time.Minute
 	// loginMaxKeys — tope de claves por mapa; lleno (tras barrer lo vencido) ya
 	// no se siguen claves nuevas, así un barrido de correos inventados no agota
@@ -40,9 +47,14 @@ const (
 
 var loginLimiter = struct {
 	sync.Mutex
-	byIP, byEmail map[string][]time.Time
-	lastSweep     time.Time
-}{byIP: map[string][]time.Time{}, byEmail: map[string][]time.Time{}}
+	// byEmail — fallos globales por email (todas las IP); byEmailIP — por
+	// "email|ip".
+	byIP, byEmail, byEmailIP map[string][]time.Time
+	lastSweep                time.Time
+}{byIP: map[string][]time.Time{}, byEmail: map[string][]time.Time{}, byEmailIP: map[string][]time.Time{}}
+
+// emailIPKey — clave del contador por par email+IP.
+func emailIPKey(email, ip string) string { return email + "|" + ip }
 
 func normalizeLoginEmail(email string) string {
 	return strings.ToLower(strings.TrimSpace(email))
@@ -76,14 +88,15 @@ func sweepLogin(now time.Time) {
 		return
 	}
 	loginLimiter.lastSweep = now
-	for _, m := range []map[string][]time.Time{loginLimiter.byIP, loginLimiter.byEmail} {
+	for _, m := range []map[string][]time.Time{loginLimiter.byIP, loginLimiter.byEmail, loginLimiter.byEmailIP} {
 		for k := range m {
 			recentFails(m, k, now)
 		}
 	}
 }
 
-// loginBlocked — ¿esta IP o este email ya llegaron a su tope de fallos?
+// loginBlocked — ¿esta IP, este par email+IP o este email (global) ya llegaron a
+// su tope de fallos?
 func loginBlocked(ip, email string) bool {
 	now := time.Now()
 	loginLimiter.Lock()
@@ -92,10 +105,14 @@ func loginBlocked(ip, email string) bool {
 	if recentFails(loginLimiter.byIP, ip, now) >= loginMaxFailsIP {
 		return true
 	}
-	return email != "" && recentFails(loginLimiter.byEmail, email, now) >= loginMaxFailsEmail
+	if email == "" {
+		return false
+	}
+	return recentFails(loginLimiter.byEmailIP, emailIPKey(email, ip), now) >= loginMaxFailsEmail ||
+		recentFails(loginLimiter.byEmail, email, now) >= loginMaxFailsEmailGlobal
 }
 
-// loginFailed anota un fallo para la IP y para el email (si hay).
+// loginFailed anota un fallo para la IP, el par email+IP y el email (si hay).
 func loginFailed(ip, email string) {
 	now := time.Now()
 	loginLimiter.Lock()
@@ -103,6 +120,7 @@ func loginFailed(ip, email string) {
 	sweepLogin(now)
 	addFail(loginLimiter.byIP, ip, now)
 	if email != "" {
+		addFail(loginLimiter.byEmailIP, emailIPKey(email, ip), now)
 		addFail(loginLimiter.byEmail, email, now)
 	}
 }
@@ -114,11 +132,11 @@ func addFail(m map[string][]time.Time, key string, now time.Time) {
 	m[key] = append(m[key], now)
 }
 
-// loginSucceeded limpia solo el contador del email que entró bien.
-func loginSucceeded(email string) {
+// loginSucceeded limpia solo el contador del par email+IP que entró bien.
+func loginSucceeded(email, ip string) {
 	loginLimiter.Lock()
 	defer loginLimiter.Unlock()
-	delete(loginLimiter.byEmail, email)
+	delete(loginLimiter.byEmailIP, emailIPKey(email, ip))
 }
 
 // sessionResponse — {user: ...}. La sesión vive en una cookie HttpOnly.
@@ -156,7 +174,7 @@ func Login(c *gin.Context) {
 		problem(c, http.StatusUnauthorized, "Invalid credentials", "El email o la contraseña no son válidos.")
 		return
 	}
-	loginSucceeded(email)
+	loginSucceeded(email, ip)
 	if err := auth.Login(c.Writer, c.Request, u.ID, u.SessionVersion); err != nil {
 		respondError(c, err, "login")
 		return
