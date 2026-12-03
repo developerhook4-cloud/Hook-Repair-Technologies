@@ -14,6 +14,8 @@ type Role struct {
 	Name        string   `json:"name"`
 	Permissions []string `json:"permissions"`
 	Active      bool     `json:"active"`
+	// Protected — rol de la cuenta raíz: no se edita, desactiva ni elimina (KAN-157).
+	Protected bool `json:"protected"`
 }
 
 // SaveRoleRequest — cuerpo para crear/editar un rol.
@@ -56,14 +58,14 @@ func (r *SaveRoleRequest) normalize() error {
 	return nil
 }
 
-const roleColumns = `id, name, permissions, active`
+const roleColumns = `id, name, permissions, active, is_protected`
 const roleFrom = `roles`
 const roleSelect = "SELECT " + roleColumns + " FROM " + roleFrom
 
 func scanRole(sc interface{ Scan(...any) error }) (*Role, error) {
 	var r Role
 	var perms sql.NullString
-	if err := sc.Scan(&r.ID, &r.Name, &perms, &r.Active); err != nil {
+	if err := sc.Scan(&r.ID, &r.Name, &perms, &r.Active, &r.Protected); err != nil {
 		return nil, err
 	}
 	r.Permissions = jsonList(perms)
@@ -136,7 +138,7 @@ func UpdateRole(actor *SessionUser, orgID, roleID string, r SaveRoleRequest) (*R
 	if err != nil {
 		return nil, err
 	}
-	if err := ensureCanTouchRole(actor, orgID, current); err != nil {
+	if err := ensureCanModifyRole(actor, orgID, current); err != nil {
 		return nil, err
 	}
 	if err := ensureCanGrant(actor, r.Permissions); err != nil {
@@ -167,7 +169,7 @@ func SetRoleStatus(actor *SessionUser, orgID, roleID string, active bool) error 
 	if err != nil {
 		return err
 	}
-	if err := ensureCanTouchRole(actor, orgID, role); err != nil {
+	if err := ensureCanModifyRole(actor, orgID, role); err != nil {
 		return err
 	}
 	if !active {

@@ -33,6 +33,8 @@ type Organization struct {
 	Phones    []Phone `json:"phones"` // todos los teléfonos (KAN-101); phone1/phone2 son los dos primeros
 	Address   Address `json:"address"`
 	Employees int     `json:"employees"`
+	// IsPlatform — es la organización de plataforma: no se puede desactivar (KAN-157).
+	IsPlatform bool `json:"isPlatform"`
 }
 
 // SaveOrganizationRequest — cuerpo para crear/editar una organización.
@@ -98,14 +100,14 @@ func (r *SaveOrganizationRequest) normalize() error {
 
 const orgEmployeeCount = `(SELECT COUNT(*) FROM users u WHERE u.organization_id = o.id AND u.deleted_at IS NULL)`
 const orgColumns = `o.id, o.name, o.email, o.website, o.active, o.phone1, o.phone2,
-	       o.address, o.neighborhood, o.city, o.state, o.post_code, o.country, ` + orgEmployeeCount
+	       o.address, o.neighborhood, o.city, o.state, o.post_code, o.country, ` + orgEmployeeCount + `, o.is_platform`
 const orgFrom = `organizations o`
 const orgSelect = "SELECT " + orgColumns + " FROM " + orgFrom
 
 func scanOrganization(sc interface{ Scan(...any) error }) (*Organization, error) {
 	var o Organization
 	var website, p1, p2, a, nb, c, s, pc, co sql.NullString
-	if err := sc.Scan(&o.ID, &o.Name, &o.Email, &website, &o.Active, &p1, &p2, &a, &nb, &c, &s, &pc, &co, &o.Employees); err != nil {
+	if err := sc.Scan(&o.ID, &o.Name, &o.Email, &website, &o.Active, &p1, &p2, &a, &nb, &c, &s, &pc, &co, &o.Employees, &o.IsPlatform); err != nil {
 		return nil, err
 	}
 	o.Website, o.Phone1, o.Phone2 = strOrEmpty(website), strOrEmpty(p1), strOrEmpty(p2)
@@ -348,8 +350,12 @@ func UpdateOrganization(id string, r SaveOrganizationRequest) (*Organization, er
 
 // SetOrganizationStatus activa o desactiva una organización.
 func SetOrganizationStatus(id string, active bool) (*Organization, error) {
-	if _, err := GetOrganization(id); err != nil {
+	org, err := GetOrganization(id)
+	if err != nil {
 		return nil, err
+	}
+	if org.IsPlatform && !active {
+		return nil, Forbidden("No se puede desactivar la organización de plataforma.")
 	}
 	if _, err := db.DB.Exec(`UPDATE organizations SET active=? WHERE id=?`, active, id); err != nil {
 		return nil, err

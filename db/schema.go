@@ -3,6 +3,7 @@ package db
 import (
 	_ "embed"
 	"log"
+	"os"
 	"strings"
 )
 
@@ -36,6 +37,12 @@ func migrate() {
 		mustExec("ALTER TABLE organizations ADD COLUMN is_platform TINYINT(1) NOT NULL DEFAULT 0")
 		markPlatformOrganization()
 	}
+	// Rol protegido (KAN-157): el de la cuenta raíz no se edita ni se borra. Se marca
+	// una sola vez (marcador en app_migrations).
+	if !columnExists("roles", "is_protected") {
+		mustExec("ALTER TABLE roles ADD COLUMN is_protected TINYINT(1) NOT NULL DEFAULT 0")
+	}
+	markProtectedRootRole()
 	// Versión de sesiones del usuario (KAN-143): subirla invalida las cookies ya emitidas.
 	if !columnExists("users", "session_version") {
 		mustExec("ALTER TABLE users ADD COLUMN session_version INT NOT NULL DEFAULT 0")
@@ -135,6 +142,47 @@ func markPlatformOrganization() {
 	if marked == 0 {
 		mustExec(`UPDATE organizations SET is_platform = 1 ORDER BY id LIMIT 1`)
 	}
+}
+
+// DefaultSeedAdminEmail — correo de la cuenta raíz si no hay SEED_ADMIN_EMAIL.
+const DefaultSeedAdminEmail = "admin@hookrepair.com"
+
+// SeedAdminEmail devuelve el correo de la cuenta raíz: SEED_ADMIN_EMAIL (en
+// minúsculas, sin espacios) o DefaultSeedAdminEmail.
+func SeedAdminEmail() string {
+	if e := strings.ToLower(strings.TrimSpace(os.Getenv("SEED_ADMIN_EMAIL"))); e != "" {
+		return e
+	}
+	return DefaultSeedAdminEmail
+}
+
+const protectedRootRoleMarker = "kan-157-rol-protegido"
+
+// markProtectedRootRole marca como protegido (is_protected = 1), una sola vez, el
+// rol de la cuenta raíz: el usuario de la organización de plataforma con el correo
+// del seed o, si ya no existe ese correo, el usuario más antiguo de esa
+// organización (el seed lo crea primero). Si todavía no hay plataforma (base
+// nueva) solo deja el marcador: SeedRootAdmin crea su rol ya protegido.
+func markProtectedRootRole() {
+	var done bool
+	if err := DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM app_migrations WHERE name = ?)`, protectedRootRoleMarker).Scan(&done); err != nil {
+		log.Fatalf("Error revisando la migración %s: %v", protectedRootRoleMarker, err)
+	}
+	if done {
+		return
+	}
+	if _, err := DB.Exec(`UPDATE roles SET is_protected = 1 WHERE id = (
+		SELECT role_id FROM (
+			SELECT u.role_id FROM users u JOIN organizations o ON o.id = u.organization_id
+			WHERE o.is_platform = 1 AND u.deleted_at IS NULL
+			ORDER BY (u.email = ?) DESC, u.id LIMIT 1
+		) root)`, SeedAdminEmail()); err != nil {
+		log.Fatalf("Error marcando el rol protegido: %v", err)
+	}
+	if _, err := DB.Exec(`INSERT INTO app_migrations (name) VALUES (?)`, protectedRootRoleMarker); err != nil {
+		log.Fatalf("Error guardando la migración %s: %v", protectedRootRoleMarker, err)
+	}
+	log.Printf("Migración aplicada: %s", protectedRootRoleMarker)
 }
 
 func columnExists(table, column string) bool {

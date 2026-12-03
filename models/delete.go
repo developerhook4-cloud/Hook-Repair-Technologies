@@ -140,7 +140,7 @@ func DeleteRole(actor *SessionUser, orgID, roleID string) error {
 	if err != nil {
 		return err
 	}
-	if err := ensureCanTouchRole(actor, orgID, role); err != nil {
+	if err := ensureCanModifyRole(actor, orgID, role); err != nil {
 		return err
 	}
 	var users int
