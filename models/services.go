@@ -38,16 +38,16 @@ type SaveServiceRequest struct {
 	DistributorPrice *float64 `json:"distributorPrice"`
 }
 
-const serviceSelect = `
-	SELECT s.id, s.name, s.description,
+const serviceColumns = `s.id, s.name, s.description,
 	       c.id, COALESCE(c.name, ''),
 	       b.id, COALESCE(b.name, ''),
 	       m.id, COALESCE(m.name, ''),
-	       s.retail_price, s.public_price, s.distributor_price, s.active
-	FROM repair_services s
+	       s.retail_price, s.public_price, s.distributor_price, s.active`
+const serviceFrom = `repair_services s
 	LEFT JOIN categories c ON c.id = s.category_id AND c.deleted_at IS NULL
 	LEFT JOIN brands b ON b.id = s.brand_id AND b.deleted_at IS NULL
 	LEFT JOIN device_models m ON m.id = s.model_id AND m.deleted_at IS NULL`
+const serviceSelect = "SELECT " + serviceColumns + " FROM " + serviceFrom
 
 func scanService(sc interface{ Scan(...any) error }) (*Service, error) {
 	var s Service
@@ -60,22 +60,16 @@ func scanService(sc interface{ Scan(...any) error }) (*Service, error) {
 	return &s, nil
 }
 
-// GetServices — todos los servicios de la organización.
-func GetServices(orgID string) ([]Service, error) {
-	rows, err := db.DB.Query(serviceSelect+` WHERE s.organization_id = ? AND s.deleted_at IS NULL ORDER BY s.name`, orgID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Service{}
-	for rows.Next() {
-		s, err := scanService(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, *s)
-	}
-	return out, rows.Err()
+func GetServices(orgID string, opts ListOptions) (Page[Service], error) {
+	const device = `COALESCE(NULLIF(TRIM(CONCAT_WS(' ', b.name, m.name)), ''), 'General')`
+
+	return readPage(opts, listSource{
+		columns: serviceColumns, from: serviceFrom,
+		where:       "s.organization_id = ? AND s.deleted_at IS NULL",
+		search:      likeColumns("s.name", "c.name", device),
+		sorts:       map[string]string{"id": "s.id", "name": "s.name", "categoryName": "COALESCE(c.name, '')", "deviceName": device, "price": "s.retail_price", "publicPrice": "s.public_price", "distributorPrice": "s.distributor_price"},
+		defaultSort: "name", id: "s.id", active: "s.active",
+	}, scanService, orgID)
 }
 
 // GetService por id.

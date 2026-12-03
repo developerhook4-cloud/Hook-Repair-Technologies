@@ -51,9 +51,9 @@ type User struct {
 	IsActive bool   `json:"isActive"` // alias de active (vista de organizaciones)
 }
 
-const userSelect = `
-	SELECT u.id, u.name, u.email, u.role_id, COALESCE(r.name, 'Sin Rol'), u.active
-	FROM users u LEFT JOIN roles r ON r.id = u.role_id`
+const userColumns = `u.id, u.name, u.email, u.role_id, COALESCE(r.name, 'Sin Rol'), u.active`
+const userFrom = `users u LEFT JOIN roles r ON r.id = u.role_id`
+const userSelect = "SELECT " + userColumns + " FROM " + userFrom
 
 func scanUser(sc interface{ Scan(...any) error }) (*User, error) {
 	var u User
@@ -64,22 +64,15 @@ func scanUser(sc interface{ Scan(...any) error }) (*User, error) {
 	return &u, nil
 }
 
-// GetUsers — usuarios de una organización.
-func GetUsers(orgID string) ([]User, error) {
-	rows, err := db.DB.Query(userSelect+` WHERE u.organization_id = ? AND u.deleted_at IS NULL ORDER BY u.name`, orgID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []User{}
-	for rows.Next() {
-		u, err := scanUser(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, *u)
-	}
-	return out, rows.Err()
+func GetUsers(orgID string, opts ListOptions) (Page[User], error) {
+
+	return readPage(opts, listSource{
+		columns: userColumns, from: userFrom,
+		where:       "u.organization_id = ? AND u.deleted_at IS NULL",
+		search:      likeColumns("u.name", "u.email"),
+		sorts:       map[string]string{"id": "u.id", "name": "u.name", "email": "u.email", "role": "r.name", "active": "u.active"},
+		defaultSort: "name", id: "u.id", active: "u.active",
+	}, scanUser, orgID)
 }
 
 // GetUser — un usuario de la organización.

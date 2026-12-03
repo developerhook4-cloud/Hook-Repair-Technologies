@@ -5,11 +5,11 @@
   const { ui } = Hook;
   const endpoint = Hook.org('users');
   const emailRe = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
-  let roles = [];
 
   const state = ui.listState({
+    endpoint,
     perPage: 5,
-    search: (u, t) => ui.norm(u.name).includes(t) || ui.norm(u.email).includes(t),
+    error: 'No se pudieron cargar los usuarios.',
     render,
   });
 
@@ -22,7 +22,7 @@
       { key: 'roleName', label: 'Rol', width: 250 },
       { key: 'active', label: 'Estado', width: 150, render: (u) => ui.statusPill(u.active), text: (u) => (u.active ? 'Activo' : 'Inactivo') },
     ],
-    actions: (u) => ui.actionBtn('edit', 'pen', 'Editar') + (Hook.user && u.id === Hook.user.id ? '' : ui.actionBtn('delete', 'trash-can', 'Eliminar')),
+    actions: (u) => (Hook.can('Users.Update') ? ui.actionBtn('edit', 'pen', 'Editar') : '') + (Hook.can('Users.Delete') && !(Hook.user && u.id === Hook.user.id)? ui.actionBtn('delete', 'trash-can', 'Eliminar'): ''),
     onAction: (action, u) => (action === 'edit' ? openModal(u) : action === 'delete' ? openDelete(u) : null),
   });
 
@@ -31,15 +31,7 @@
     ui.pagination(document.getElementById('pager'), { page: state.page, total: state.totalPages, onChange: (p) => state.goTo(p) });
   }
 
-  async function load() {
-    try {
-      const [users, roleRes] = await Promise.all([Hook.get(endpoint), Hook.get(Hook.org('roles')).catch(() => ({ roles: [] }))]);
-      roles = (roleRes.roles || []).filter((r) => r.active);
-      state.set(users);
-    } catch (err) {
-      ui.error(err, 'No se pudieron cargar los usuarios.');
-    }
-  }
+  const load = () => state.refresh();
 
   const plain = (label, name, value, placeholder, type = 'text') => `
     <div class="field">
@@ -48,7 +40,16 @@
              class="input" />
     </div>`;
 
-  function openModal(user) {
+  async function openModal(user) {
+    try {
+      const roles = await Hook.activeCatalog(Hook.org('roles'));
+      showModal(user, roles);
+    } catch (err) {
+      ui.error(err, 'No se pudieron cargar las opciones.');
+    }
+  }
+
+  function showModal(user, roles) {
     const editing = !!user;
     const u = user || {};
     const cur = { roleId: editing ? u.roleId : null, active: editing ? u.active : true };
@@ -155,7 +156,9 @@
     });
   }
 
-  document.getElementById('addBtn').addEventListener('click', () => openModal(null));
+  const addBtn = document.getElementById('addBtn');
+  addBtn.hidden = !Hook.can('Users.Update');
+  if (!addBtn.hidden) addBtn.addEventListener('click', () => openModal(null));
   ui.bindSearch(document.getElementById('search'), state);
   load();
 })();

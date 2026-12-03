@@ -171,6 +171,7 @@
 .confirm__title { margin-bottom: 8px; }
 .confirm__text { margin-bottom: 24px; font-size: 14px !important; color: var(--muted); }
 .confirm__text strong { color: var(--ink); }
+.confirm__detail { display: block; margin-top: 8px; }
 .confirm__actions { display: flex; justify-content: center; gap: 10px; width: 100%; }
 .confirm__btn { flex: 1; }
 .confirm__actions .btn--primary { background: #d93025; border-color: #d93025; box-shadow: 0 10px 24px -8px rgba(217, 48, 37, 0.45); }
@@ -217,6 +218,8 @@
 .dd__option.is-selected { background: var(--accent); color: var(--white); }
 .dd__option--none { color: var(--muted); }
 .dd__empty { padding: 10px 12px; color: var(--muted); font-weight: 400; }
+.dd__search { width: 100%; margin-bottom: 6px; }
+.dd__more { width: 100%; text-align: left; }
 
 /* ---------- Paginación ---------- */
 .pager { width: 100%; margin-top: auto; display: flex; align-items: center; color: var(--muted); font-size: 13px !important; font-weight: 600; }
@@ -305,6 +308,7 @@
 }
 .card-btn:hover { background: var(--accent); border-color: var(--accent); color: var(--white); transform: translateY(-2px); }
 .card-btn--delete:hover { background: #fdecea; border-color: #f3c3be; color: #c0392b; }
+.card-btn--status { width: auto; padding-inline: 10px; border-radius: 999px; font-size: 12px; white-space: nowrap; }
 
 /* ---------- Píldoras de estado ---------- */
 .pill { display: inline-block; padding: 5px 12px; border-radius: 999px; white-space: nowrap; font-size: 11px !important; line-height: 16px !important; font-weight: 700; letter-spacing: 0.02em; }

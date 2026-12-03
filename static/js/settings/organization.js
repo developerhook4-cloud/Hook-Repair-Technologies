@@ -6,7 +6,6 @@
 
   const form = document.getElementById('orgForm');
   const submit = document.getElementById('orgSubmit');
-  const nameRe = /^[a-zA-Z0-9\s.,&\-ñÑáéíóúÁÉÍÓÚüÜ]+$/;
   // Solo los administradores (Users.Update + Roles.Update, igual que el servidor)
   // pueden guardar; los demás ven los datos en solo lectura.
   const canEdit = Hook.can('Users.Update') && Hook.can('Roles.Update');
@@ -22,7 +21,7 @@
   const v = ui.validator(
     form,
     {
-      name: [ui.rules.required, ui.rules.pattern(nameRe)],
+      name: [ui.rules.required, ui.rules.organizationName],
       email: [ui.rules.required, ui.rules.email],
       postCode: [ui.rules.pattern(/^[0-9]+$/)],
     },

@@ -8,14 +8,21 @@
   const canUpdate = Hook.can('Organizations.Update');
   const canDelete = Hook.can('Organizations.Delete');
 
-  let organizations = [];
   let selected = null;
-  let orgUsers = [];
+  let userState = null;
+  const state = ui.listState({ endpoint, render: renderList, error: 'Error al cargar organizaciones' });
 
   // ── Tabla genérica (app-table) ──────────────────────────────────────
-  function appTable(columns, rows, { selectedId, onRow, onAction, compact = false } = {}) {
+  function appTable(columns, rows, { selectedId, onRow, onAction, sortState, compact = false } = {}) {
     const head = columns
-      .map((c) => `<th scope="col" class="org-table__th${c.type === 'action' ? ' is-right' : ''}">${esc(c.label)}</th>`)
+      .map((c) => {
+        const sorted = sortState && sortState.sortKey === c.key;
+        const direction = sortState?.sortDir === 'desc' ? 'descending' : 'ascending';
+        const label = sortState
+          ? `<button type="button" class="org-table__sort" data-sort="${c.key}">${esc(c.label)} ${ui.icon(sorted && direction === 'descending' ? 'arrow-down' : 'arrow-up', 'data-table__sort-icon' + (sorted ? ' is-active' : ''))}</button>`
+          : esc(c.label);
+        return `<th scope="col" ${sorted ? `aria-sort="${direction}"` : ''} class="org-table__th${c.type === 'action' ? ' is-right' : ''}">${label}</th>`;
+      })
       .join('');
     const body = rows.length
       ? rows
@@ -48,6 +55,8 @@
         </table>
       </div>`);
     el.addEventListener('click', (e) => {
+      const sort = e.target.closest('[data-sort]');
+      if (sort && sortState) return sortState.sortBy(sort.dataset.sort);
       const tr = e.target.closest('tr[data-i]');
       if (!tr) return;
       const row = rows[Number(tr.dataset.i)];
@@ -70,37 +79,30 @@
   ];
 
   function renderList() {
-    const term = document.getElementById('search').value.trim().toLowerCase();
-    const rows = term ? organizations.filter((o) => ui.norm(o.name).includes(term) || ui.norm(o.email).includes(term)) : organizations;
     const box = document.getElementById('orgTable');
-    box.innerHTML = '';
-    box.appendChild(appTable(orgColumns, rows, { selectedId: selected && selected.id, onRow: selectOrg }));
+    box.replaceChildren(appTable(orgColumns, state.pageRows, { selectedId: selected?.id, onRow: selectOrg, sortState: state }));
+    ui.pagination(document.getElementById('orgPager'), { page: state.page, total: state.totalPages, onChange: (p) => state.goTo(p) });
   }
 
   async function load() {
-    try {
-      organizations = await Hook.get(endpoint);
-      if (selected) selected = organizations.find((o) => o.id === selected.id) || null;
-      renderList();
-      renderDetail();
-    } catch (err) {
-      ui.error(err, 'Error al cargar organizaciones');
-    }
+    await state.refresh();
+    if (selected) selected = state.pageRows.find((o) => o.id === selected.id) || selected;
+    renderDetail();
   }
 
   // ── Detalle ─────────────────────────────────────────────────────────
-  async function selectOrg(org) {
+  function selectOrg(org) {
     selected = org;
-    orgUsers = [];
+    userState = org && ui.listState({
+      endpoint: `${endpoint}/${org.id}/users`,
+      error: 'Error al cargar usuarios',
+      render: (loaded) => {
+        if (userState === loaded) renderUsers();
+      },
+    });
     renderList();
     renderDetail();
-    if (!org) return;
-    try {
-      orgUsers = await Hook.get(`${endpoint}/${org.id}/users`);
-      renderDetail();
-    } catch (err) {
-      ui.error(err, 'Error al cargar usuarios');
-    }
+    if (userState) userState.refresh();
   }
 
   function renderDetail() {
@@ -143,19 +145,14 @@
         ${canUpdate ? `<button type="button" data-add-user class="btn btn--primary-dark org-detail__add">${ui.icon('plus')}<span class="org-detail__add-text">Crear usuario</span></button>` : ''}
       </div>
       <div class="org-detail__users" data-users></div>
+      <div data-users-pager></div>
       <div class="org-detail__footer">
         <div class="org-detail__actions">
           ${canUpdate ? `<button type="button" data-edit-org class="btn btn--light btn--lg btn--block">Modificar</button>` : ''}
           ${canDelete ? `<button type="button" data-toggle-org class="btn btn--primary-dark btn--lg btn--block">${o.active ? 'Desactivar' : 'Activar'}</button>` : ''}
         </div>
       </div>`;
-    const empColumns = [
-      { key: 'name', label: 'Usuario' },
-      { key: 'role', label: 'Rol' },
-      { key: 'active', label: 'Estado', type: 'badge' },
-    ];
-    if (canUpdate || canDelete) empColumns.push({ key: 'actions', label: '', type: 'action' });
-    panel.querySelector('[data-users]').appendChild(appTable(empColumns, orgUsers, { onAction: userAction, compact: true }));
+    renderUsers();
     panel.querySelector('[data-close-detail]').addEventListener('click', () => selectOrg(null));
     const addUser = panel.querySelector('[data-add-user]');
     if (addUser) addUser.addEventListener('click', () => openUserModal(null));
@@ -163,6 +160,21 @@
     if (editOrg) editOrg.addEventListener('click', () => openOrgModal(o));
     const toggleOrg = panel.querySelector('[data-toggle-org]');
     if (toggleOrg) toggleOrg.addEventListener('click', () => openToggleOrg(o));
+  }
+
+  function renderUsers() {
+    if (!userState) return;
+    const panel = document.getElementById('orgDetail');
+    const columns = [
+      { key: 'name', label: 'Usuario' },
+      { key: 'role', label: 'Rol' },
+      { key: 'active', label: 'Estado', type: 'badge' },
+    ];
+    if (canUpdate || canDelete) columns.push({ key: 'actions', label: '', type: 'action' });
+    panel.querySelector('[data-users]').replaceChildren(appTable(columns, userState.pageRows, { onAction: userAction, compact: true }));
+    ui.pagination(panel.querySelector('[data-users-pager]'), {
+      page: userState.page, total: userState.totalPages, onChange: (p) => userState.goTo(p), goTo: false,
+    });
   }
 
   // ── Modales (app-modal) ─────────────────────────────────────────────
@@ -225,7 +237,7 @@
     const v = ui.validator(
       form,
       {
-        name: [ui.rules.required],
+        name: [ui.rules.required,ui.rules.organizationName],
         email: [ui.rules.required, ui.rules.email],
         postCode: [ui.rules.pattern(/^[0-9]+$/)],
       },
@@ -278,11 +290,14 @@
     // Roles de esa organización: solo los activos (más el actual del usuario, si ya no lo está).
     let roles;
     try {
-      roles = await Hook.get(`${endpoint}/${org.id}/roles`);
+      roles = await Hook.activeCatalog(`${endpoint}/${org.id}/roles`);
     } catch (err) {
       return ui.error(err, 'Error al cargar los roles');
     }
-    const roleItems = roles.filter((r) => r.active || (editing && r.id === user.roleId));
+    const roleItems = roles.slice();
+    if (editing && !roleItems.some((r) => r.id === user.roleId)) {
+      roleItems.push({ id: user.roleId, name: user.roleName });
+    }
     // Por defecto "Administrador" (lo mismo que asigna el servidor si no llega rol).
     let roleId = editing
       ? user.roleId
@@ -343,7 +358,7 @@
           else await Hook.post(`${endpoint}/${org.id}/users`, body);
           m.close();
           ui.toast('Cambios guardados');
-          selectOrg(org);
+          if (selected?.id === org.id) userState.refresh();
           load();
         } catch (err) {
           ui.error(err, 'Error al guardar el usuario');
@@ -362,7 +377,7 @@
       onConfirm: async () => {
         await Hook.del(`${endpoint}/${org.id}/users/${user.id}`);
         ui.toast('Usuario eliminado');
-        selectOrg(org);
+        if (selected?.id === org.id) userState.refresh();
         load();
       },
     });
@@ -388,7 +403,7 @@
         try {
           await Hook.patch(`${endpoint}/${org.id}/status`, { active: !org.active });
           m.close();
-          selected = null;
+          selectOrg(null);
           ui.toast('Cambios guardados');
           load();
         } catch (err) {
@@ -400,6 +415,6 @@
 
   const addBtn = document.getElementById('addOrgBtn');
   if (addBtn) addBtn.addEventListener('click', () => openOrgModal(null));
-  document.getElementById('search').addEventListener('input', renderList);
+  ui.bindSearch(document.getElementById('search'), state);
   load();
 })();

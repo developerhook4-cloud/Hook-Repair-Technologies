@@ -10,10 +10,8 @@ go run .
 # http://localhost:8080  →  admin@hookrepair.com / SEED_ADMIN_PASSWORD
 ```
 
-Al arrancar, `db.EnsureSchema()` crea las tablas que falten (`CREATE TABLE IF NOT
-EXISTS`), así que en una base vacía deja todo listo y en una con datos no toca
-nada. El esquema completo está en `db/schema.sql`; también lo puedes pegar en la
-pestaña **Query** de MySQL en Railway.
+Al arrancar, `db.EnsureSchema()` crea las tablas que falten y aplica las migraciones
+pendientes. El esquema completo está en `db/schema.sql`.
 
 ## Pruebas
 
@@ -34,11 +32,53 @@ Las de integración tardan ~80 s. CI (GitHub Actions, `.github/workflows/ci.yml`
 corre lo mismo en cada pull request y en cada push a `main`: `gofmt`, `go vet`,
 `go build` y `go test` contra un MySQL 8.4.
 
+Para medir los listados por HTTP local con 20 000 productos y 100 000 movimientos,
+ejecuta `TestPaginationScale` con la misma configuración de MySQL.
+
+```bash
+HOOK_TEST_MYSQL='root:root@tcp(127.0.0.1:33306)/' HOOK_TEST_PAGINATION_SCALE=1 go test . -run '^TestPaginationScale$' -count=1 -v
+```
+
+La prueba `TestPoolAfterIdle` comprueba que el pool retire una conexión ociosa
+y abra otra tras 10 minutos sin tráfico. Define `HOOK_TEST_POOL_IDLE_DSN`
+con el DSN de la instancia que quieras comprobar y ejecuta el comando siguiente.
+La prueba solo consulta el identificador de la conexión. Con `-v` se pueden
+revisar también los mensajes del driver.
+
+```bash
+go test ./db -run '^TestPoolAfterIdle$' -count=1 -v -timeout 12m
+```
+
+## Listados de la API
+
+Los listados de inventario, configuración y organizaciones devuelven `{items, total}`.
+`total` cuenta las filas que coinciden con los filtros antes de paginar. `page`
+empieza en 1. `pageSize` vale 50 por defecto y se limita a 200. Usa `q` para
+buscar, `sort=name` para ordenar en ascendente o `sort=-name` para descendente.
+Los campos de orden dependen del listado. En los recursos con estado activo,
+`active=true` y `active=false` filtran el listado en el servidor.
+
+`/api/:orgId/products/options` admite la misma paginación y devuelve `id`, `name`
+e `isSerialized` para los selectores. Los IMEI de un producto se consultan en
+`/api/:orgId/products/:id`. `/api/:orgId/inventory/movements` acepta `productId`
+y `/api/:orgId/goods-receipts` acepta `purchaseOrderId`.
+
 ## Railway
 
 - Variables del servicio: `MYSQL_URL=${{MySQL.MYSQL_URL}}`, `SESSION_SECRET`,
   `COOKIE_SECURE=true` y, la primera vez, `SEED_ADMIN_PASSWORD`.
 - Railway detecta `go.mod` y compila solo. `PORT` lo pone Railway.
+- Despliegue continuo: cada push a `main` se despliega solo, pero Railway
+  espera a que el CI de GitHub (`test`) pase (*Wait for CI*). Si el CI falla,
+  no se despliega.
+- La configuración del servicio vive en `.railway/railway.py` (Infrastructure
+  as Code): rama, Wait for CI, Railpack y healthcheck (`GET /health`; un deploy
+  que no responde no reemplaza al que está en línea). Las variables no se
+  manejan ahí. Para cambiarla: `pip install -r .railway/requirements.txt`, editar el archivo,
+  `railway config plan` para ver el cambio y `railway config apply`.
+- La base MySQL no tiene acceso público. Para consultarla o cargar el catálogo
+  SEPOMEX se abre un túnel con `railway connect MySQL --tunnel-only` (requiere
+  una llave SSH registrada con `railway ssh keys add`).
 
 ## Estructura
 
@@ -103,3 +143,29 @@ todas sus cookies ya emitidas (`users.session_version`). Las peticiones POST/PUT
 a `/api/*` y `POST /logout` deben traer `Origin` (o `Referer`) del mismo host; si no, 403.
 `GET /logout` ya no cierra sesión: salir es `POST /logout` o `POST /api/auth/logout`.
 En producción (Railway o `APP_ENV=production`) la cookie es siempre `Secure` y se envía HSTS.
+
+### Bajas de marcas y registros duplicados
+
+`GET /api/{orgId}/brands/{id}/delete-impact` devuelve `{modelCount}`. El conteo
+incluye los modelos activos e inactivos que se eliminarían. Para comprobarlo al
+confirmar, la interfaz envía `DELETE /api/{orgId}/brands/{id}?modelCount=N`.
+Si la cantidad cambió, la API devuelve `409` y conserva la marca y sus modelos.
+
+Al crear o cambiar la identidad de un contacto, la combinación de nombre y
+correo electrónico del proveedor, o de nombre y teléfono principal normalizado
+del cliente, debe ser única en la organización. Los registros inactivos cuentan
+para esta validación y las bajas lógicas liberan la combinación. Una coincidencia
+devuelve `409`.
+### Recepción de órdenes de compra
+
+En `POST /api/{orgId}/goods-receipts`, omitir `lines` o enviar `lines: null`
+recibe todo lo pendiente si ya no quedan piezas serializadas por recibir.
+Con un arreglo `lines`, los renglones omitidos reciben cero. Cada renglón
+incluido lleva su `purchaseOrderLineId`. Omitir su `receivedQuantity` o enviar
+`null` toma el pendiente de ese renglón. Las piezas serializadas requieren un
+IMEI en `serials` por unidad recibida. Una recepción de cero unidades devuelve `400`.
+
+Eliminar un producto o proveedor asociado a una orden abierta devuelve `409`.
+Para esta regla, una orden se cierra al quedar Recibida o Cancelada. Recibir una
+orden con un producto eliminado devuelve `409`. Una orden cancelada conserva
+su estado de pago, incluso al solicitar la cancelación y un cambio de pago juntos.

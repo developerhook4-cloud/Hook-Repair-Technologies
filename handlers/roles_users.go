@@ -13,14 +13,11 @@ func orgOf(c *gin.Context) string { return currentUser(c).OrganizationID }
 
 // ── Roles: /api/:orgId/roles ───────────────────────────────────────────
 
-// ListRoles — GET (responde {roles: [...]} igual que RolesResponse).
+// ListRoles — GET.
 func ListRoles(c *gin.Context) {
-	roles, err := models.GetRoles(orgOf(c))
-	if err != nil {
-		respondError(c, err, "role")
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"roles": roles})
+	listResponse(c, "role", func(opts models.ListOptions) (models.Page[models.Role], error) {
+		return models.GetRoles(orgOf(c), opts)
+	})
 }
 
 // GetRole — GET /:roleId
@@ -100,12 +97,9 @@ func ListPermissions(c *gin.Context) {
 
 // ListUsers — GET
 func ListUsers(c *gin.Context) {
-	users, err := models.GetUsers(orgOf(c))
-	if err != nil {
-		respondError(c, err, "user")
-		return
-	}
-	c.JSON(http.StatusOK, users)
+	listResponse(c, "user", func(opts models.ListOptions) (models.Page[models.User], error) {
+		return models.GetUsers(orgOf(c), opts)
+	})
 }
 
 // GetUser — GET /:id

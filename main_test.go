@@ -233,10 +233,10 @@ func (s *shop) loadRoles(t *testing.T) {
 	t.Helper()
 	r := s.app.do(s.Admin, "GET", s.path("/roles"), nil)
 	expect(t, "listar roles", r, http.StatusOK)
-	var out struct{ Roles []models.Role }
+	var out models.Page[models.Role]
 	r.decode(t, &out)
 	s.roles = map[string]models.Role{}
-	for _, ro := range out.Roles {
+	for _, ro := range out.Items {
 		s.roles[ro.Name] = ro
 	}
 }
@@ -270,9 +270,9 @@ func (s *shop) newUser(t *testing.T, roleID string) (id, email string, cookie *h
 func (s *shop) adminUserID(t *testing.T) string {
 	t.Helper()
 	r := s.app.do(s.Admin, "GET", s.path("/users"), nil)
-	var users []models.User
+	var users models.Page[models.User]
 	r.decode(t, &users)
-	for _, u := range users {
+	for _, u := range users.Items {
 		if u.Email == s.Email {
 			return u.ID
 		}

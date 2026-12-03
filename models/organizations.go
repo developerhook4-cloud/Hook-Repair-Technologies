@@ -96,11 +96,11 @@ func (r *SaveOrganizationRequest) normalize() error {
 	return nil
 }
 
-const orgSelect = `
-	SELECT o.id, o.name, o.email, o.website, o.active, o.phone1, o.phone2,
-	       o.address, o.neighborhood, o.city, o.state, o.post_code, o.country,
-	       (SELECT COUNT(*) FROM users u WHERE u.organization_id = o.id AND u.deleted_at IS NULL)
-	FROM organizations o`
+const orgEmployeeCount = `(SELECT COUNT(*) FROM users u WHERE u.organization_id = o.id AND u.deleted_at IS NULL)`
+const orgColumns = `o.id, o.name, o.email, o.website, o.active, o.phone1, o.phone2,
+	       o.address, o.neighborhood, o.city, o.state, o.post_code, o.country, ` + orgEmployeeCount
+const orgFrom = `organizations o`
+const orgSelect = "SELECT " + orgColumns + " FROM " + orgFrom
 
 func scanOrganization(sc interface{ Scan(...any) error }) (*Organization, error) {
 	var o Organization
@@ -114,35 +114,27 @@ func scanOrganization(sc interface{ Scan(...any) error }) (*Organization, error)
 	return &o, nil
 }
 
-// GetAllOrganizations — todas (vista de plataforma).
-func GetAllOrganizations() ([]Organization, error) {
-	rows, err := db.DB.Query(orgSelect + ` ORDER BY o.name`)
+func GetAllOrganizations(opts ListOptions) (Page[Organization], error) {
+
+	out, err := readPage(opts, listSource{
+		columns: orgColumns, from: orgFrom,
+		search:      likeColumns("o.name", "o.email", "o.phone1", "o.phone2"),
+		sorts:       map[string]string{"id": "o.id", "name": "o.name", "email": "o.email", "phone1": "o.phone1", "employees": orgEmployeeCount, "active": "o.active"},
+		defaultSort: "name", id: "o.id", active: "o.active",
+	}, scanOrganization)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
-	defer rows.Close()
-	out := []Organization{}
-	for rows.Next() {
-		o, err := scanOrganization(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, *o)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	rows.Close()
-	ids := make([]string, len(out))
-	for i := range out {
-		ids[i] = out[i].ID
+	ids := make([]string, len(out.Items))
+	for i := range out.Items {
+		ids[i] = out.Items[i].ID
 	}
 	phones, err := loadPhones(ownerOrganization, ids)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
-	for i := range out {
-		out[i].Phones = phones[out[i].ID]
+	for i := range out.Items {
+		out.Items[i].Phones = phones[out.Items[i].ID]
 	}
 	return out, nil
 }

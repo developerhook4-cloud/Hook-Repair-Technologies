@@ -29,6 +29,15 @@ var deletableTables = map[string]string{
 
 // DeleteCatalogRecord elimina un registro de uno de los catálogos de arriba.
 func DeleteCatalogRecord(kind, orgID, id string) error {
+	return deleteCatalogRecord(kind, orgID, id, nil)
+}
+
+// DeleteBrand permite comprobar en la misma transacción el conteo que vio el usuario.
+func DeleteBrand(orgID, id string, expectedModelCount *int64) error {
+	return deleteCatalogRecord("brands", orgID, id, expectedModelCount)
+}
+
+func deleteCatalogRecord(kind, orgID, id string, expectedModelCount *int64) error {
 	table, ok := deletableTables[kind]
 	if !ok {
 		return errors.New("catálogo desconocido: " + kind)
@@ -42,10 +51,26 @@ func DeleteCatalogRecord(kind, orgID, id string) error {
 		if n, _ := res.RowsAffected(); n == 0 {
 			return ErrNotFound
 		}
+		// El UPDATE mantiene bloqueada la fila mientras se revisan sus órdenes.
+		// Si hay una orden abierta se revierte la baja junto con la transacción.
+		if err := rejectOpenPurchaseOrder(tx, kind, orgID, id); err != nil {
+			return err
+		}
 		// Los modelos de una marca eliminada se van con ella.
 		if kind == "brands" {
-			_, err = tx.Exec(`UPDATE device_models SET deleted_at = UTC_TIMESTAMP(), active = 0
+			res, err := tx.Exec(`UPDATE device_models SET deleted_at = UTC_TIMESTAMP(), active = 0
 				WHERE organization_id = ? AND brand_id = ? AND deleted_at IS NULL`, orgID, id)
+			if err != nil || expectedModelCount == nil {
+				return err
+			}
+			count, err := res.RowsAffected()
+			if err != nil {
+				return err
+			}
+			if count != *expectedModelCount {
+				return Conflict("La cantidad de modelos asociados cambió. Vuelve a abrir la confirmación para revisar el conteo actual.")
+			}
+			return nil
 		}
 		// Las series (IMEI) de un producto eliminado se liberan para poder
 		// registrarlas de nuevo (KAN-144).
@@ -63,6 +88,32 @@ func DeleteCatalogRecord(kind, orgID, id string) error {
 		}
 		return err
 	})
+}
+
+func rejectOpenPurchaseOrder(tx *sql.Tx, kind, orgID, id string) error {
+	var reference, entity string
+	switch kind {
+	case "products":
+		reference = `purchase_order_lines l JOIN purchase_orders po ON po.id = l.purchase_order_id WHERE l.product_id = ?`
+		entity = "el producto"
+	case "suppliers":
+		reference = `purchase_orders po WHERE po.supplier_id = ?`
+		entity = "el proveedor"
+	default:
+		return nil
+	}
+
+	var orderNumber int
+	err := tx.QueryRow(`SELECT po.id FROM `+reference+`
+		AND po.organization_id = ? AND po.status NOT IN (?, ?) LIMIT 1`, id, orgID, POReceived, POCanceled).
+		Scan(&orderNumber)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return Conflict("No se puede eliminar %s porque está asociado a la orden de compra abierta #%d.", entity, orderNumber)
 }
 
 // DeleteUser elimina un usuario (no puede ser el último administrador).

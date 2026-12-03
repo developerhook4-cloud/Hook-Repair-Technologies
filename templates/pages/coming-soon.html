@@ -5,7 +5,9 @@
   <div class="soon-card__icon"><i class="fa-solid fa-hourglass-half"></i></div>
   <span class="soon-card__badge">Próximamente</span>
   <p class="soon-card__text">Estamos trabajando en {{.Heading}}. Pronto estará disponible.</p>
+  {{if .Can "Inventory.View"}}
   <a href="/inventory" class="btn btn--primary">Ir a Inventario</a>
+  {{end}}
 </section>
 {{end}}
 

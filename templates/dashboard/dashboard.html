@@ -1,4 +1,9 @@
 {{define "dashboard"}}{{template "app-start" .}}
+{{if .PermissionDenied}}
+<div class="page-card" role="alert">
+  No tienes permiso para acceder a esa sección.
+</div>
+{{end}}
 <section id="dashboard" class="dashboard" aria-live="polite">
   <div class="dashboard__loading">
     <i class="fa-solid fa-spinner fa-spin"></i>
