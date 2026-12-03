@@ -47,7 +47,7 @@ func computeBuildID() string {
 func loadTemplates() *template.Template {
 	funcs := template.FuncMap{
 		// asset agrega la versión del build: {{asset "/static/js/core/ui.js"}}
-		"asset": func(path string) string { return path + "?v=" + buildID },
+		"asset":     func(path string) string { return path + "?v=" + buildID },
 		"lower":     strings.ToLower,
 		"hasPrefix": strings.HasPrefix,
 		// initials: "Super Admin" → "SA" (avatar de la barra de usuario)
