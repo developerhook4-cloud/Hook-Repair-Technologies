@@ -114,8 +114,7 @@ func ListOrganizationRoles(c *gin.Context) {
 }
 
 // CreateOrganizationUser — POST /api/organizations/:id/users
-// Acepta roleId (debe ser un rol de esa organización); si no trae rol se le
-// asigna "Administrador" de esa organización.
+// Exige roleId (debe ser un rol de esa organización): ya no se asigna un rol por defecto.
 func CreateOrganizationUser(c *gin.Context) {
 	id, ok := idParam(c, "id")
 	if !ok {
@@ -156,6 +155,9 @@ func UpdateOrganizationUser(c *gin.Context) {
 		problem(c, http.StatusBadRequest, "Invalid user", "No puedes desactivar tu propio usuario.")
 		return
 	}
+	if !requireActiveChangePermission(c, id, userID, in.Active, models.DeleteOrganizations) {
+		return
+	}
 	u, err := models.UpdateUser(currentUser(c), id, userID, in)
 	if err != nil {
 		respondError(c, err, "user")
@@ -187,6 +189,11 @@ func UpdateOrganizationUserStatus(c *gin.Context) {
 	}
 	active, ok := statusFromRequest(c, false)
 	if !ok {
+		return
+	}
+	// Misma regla que en las rutas de cada taller: nadie se desactiva a sí mismo.
+	if !active && userID == currentUser(c).ID {
+		problem(c, http.StatusBadRequest, "Invalid user", "No puedes desactivar tu propio usuario.")
 		return
 	}
 	if err := models.SetUserStatus(currentUser(c), id, userID, active); err != nil {

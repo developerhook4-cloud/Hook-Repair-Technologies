@@ -54,10 +54,18 @@ func IsUniqueViolation(err error) bool {
 
 // ── Ids ────────────────────────────────────────────────────────────────
 
-// IsID valida que el texto sea un id (entero positivo).
+// idPattern — id canónico: entero positivo sin signo, ceros a la izquierda ni espacios.
+var idPattern = regexp.MustCompile(`^[1-9][0-9]{0,18}$`)
+
+// IsID valida que el texto sea un id canónico (entero positivo). "007", "+7" o
+// " 7" no lo son: así un mismo registro no tiene varios textos que lo nombren
+// (y las comparaciones de ids como texto son confiables).
 func IsID(s string) bool {
-	n, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
-	return err == nil && n > 0
+	if !idPattern.MatchString(s) {
+		return false
+	}
+	_, err := strconv.ParseInt(s, 10, 64)
+	return err == nil
 }
 
 // idStr convierte el id de un INSERT a texto.

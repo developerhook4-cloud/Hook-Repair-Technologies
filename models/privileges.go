@@ -31,6 +31,7 @@ func Forbidden(format string, a ...any) error {
 
 var (
 	errCannotGrant = Forbidden("No puedes otorgar permisos que tú no tienes.")
+	errRoleLocked  = Forbidden("No puedes modificar este rol.")
 	errCannotTouch = Forbidden("No puedes modificar un rol ni a un usuario con más permisos que los tuyos.")
 )
 
@@ -75,6 +76,16 @@ func ensureCanTouchRole(actor *SessionUser, orgID string, role *Role) error {
 		return errCannotTouch
 	}
 	return nil
+}
+
+// ensureCanModifyRole — para editar, desactivar o eliminar un rol: además de la
+// regla de escalada, no se toca un rol protegido ni el propio rol del actor
+// (KAN-157).
+func ensureCanModifyRole(actor *SessionUser, orgID string, role *Role) error {
+	if role.Protected || (actor != nil && actor.RoleID == role.ID) {
+		return errRoleLocked
+	}
+	return ensureCanTouchRole(actor, orgID, role)
 }
 
 // ensureCanTouchUser — el actor debe tener todos los permisos del rol actual

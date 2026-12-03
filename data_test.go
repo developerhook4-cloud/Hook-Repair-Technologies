@@ -512,7 +512,7 @@ func TestPlataformaAsignaRolAUsuariosDeOrganizacion(t *testing.T) {
 		return ""
 	}
 
-	// Con roleId queda con ese rol; sin roleId, Administrador.
+	// Con roleId queda con ese rol; sin roleId se rechaza (KAN-156).
 	email := "cajero" + unique() + "@ejemplo.com"
 	expect(t, "crear usuario con rol Cajero", a.do(plat, "POST", orgUsers,
 		map[string]any{"name": "Caja", "email": email, "password": testPassword, "roleId": s.roles["Cajero"].ID}), http.StatusNoContent)
@@ -521,9 +521,9 @@ func TestPlataformaAsignaRolAUsuariosDeOrganizacion(t *testing.T) {
 	}
 	email2 := "sinrol" + unique() + "@ejemplo.com"
 	expect(t, "crear usuario sin rol", a.do(plat, "POST", orgUsers,
-		map[string]any{"name": "Sin rol", "email": email2, "password": testPassword}), http.StatusNoContent)
-	if got := roleOf(email2); got != "Administrador" {
-		t.Errorf("sin roleId debería ser Administrador y es %q", got)
+		map[string]any{"name": "Sin rol", "email": email2, "password": testPassword}), http.StatusBadRequest)
+	if got := roleOf(email2); got != "" {
+		t.Errorf("sin roleId no debe crear el usuario y quedó con rol %q", got)
 	}
 
 	// Un rol de otra organización o inválido se rechaza con 400.
