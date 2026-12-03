@@ -106,6 +106,12 @@ func (r *SaveOrganizationRequest) normalize() error {
 	return nil
 }
 
+// orgEmployeeCount — subconsulta correlacionada que usa idx_users_org. KAN-153:
+// se evaluó reescribirla con LEFT JOIN (SELECT organization_id, COUNT(*) ... GROUP
+// BY organization_id), pero ese derivado agrupa TODOS los usuarios de la
+// plataforma en cada página (y en cada consulta de una sola organización),
+// mientras la subconsulta solo se calcula para las filas de la página. Se deja
+// así a propósito.
 const orgEmployeeCount = `(SELECT COUNT(*) FROM users u WHERE u.organization_id = o.id AND u.deleted_at IS NULL)`
 const orgColumns = `o.id, o.name, o.email, o.website, o.active, o.phone1, o.phone2,
 	       o.address, o.neighborhood, o.city, o.state, o.post_code, o.country, ` + orgEmployeeCount + `, o.is_platform`

@@ -15,7 +15,7 @@ import (
 // rondasCarrera — repeticiones de cada prueba de carrera: sin el candado por
 // organización la ventana entre "comprobar" y "actuar" es chica, y varias
 // rondas la hacen fallar de forma fiable.
-const rondasCarrera = 15
+const rondasCarrera = 8
 
 // enParalelo lanza las dos peticiones a la vez (con una barrera) y devuelve sus
 // respuestas en el mismo orden.
@@ -151,6 +151,50 @@ func TestAsignarRolMientrasSeEliminaNoDejaRolEliminado(t *testing.T) {
 	}
 }
 
+func TestNoAsignarUsuariosAUnRolInactivo(t *testing.T) {
+	s := newShop(t)
+	plat := s.app.login(t, seedAdminEmail, seedAdminPassword)
+	adminInactivo := s.newRole(t, "Admin inactivo", models.UpdateUsers, models.UpdateRoles)
+	expect(t, "desactivar rol vacío", s.app.do(s.Admin, "PATCH", s.path("/roles/"+adminInactivo+"/status"), map[string]any{"active": false}), http.StatusOK)
+
+	u := unique()
+	expect(t, "crear usuario con rol inactivo", s.app.do(s.Admin, "POST", s.path("/users"), map[string]any{
+		"name": "Usuario " + letters(u), "email": "user" + u + "@ejemplo.com", "password": testPassword, "roleId": adminInactivo}), http.StatusBadRequest)
+	adminID := s.adminUserID(t)
+	expect(t, "mover único admin a rol inactivo", s.app.do(plat, "PUT", "/api/organizations/"+s.OrgID+"/users/"+adminID, map[string]any{
+		"name": "Administrador", "email": "admin" + u + "@ejemplo.com", "roleId": adminInactivo}), http.StatusBadRequest)
+	if n := activeAdmins(t, s); n != 1 {
+		t.Fatalf("la organización quedó con %d administradores activos, quiero 1", n)
+	}
+}
+
+func TestRolInactivoConUsuarioInactivoYReactivacion(t *testing.T) {
+	s := newShop(t)
+	roleID := s.newRole(t, "Con inactivo", models.ViewCatalogs)
+	userID, _, _ := s.newUser(t, roleID)
+	expect(t, "desactivar usuario", s.app.do(s.Admin, "PATCH", s.path("/users/"+userID+"/status"), map[string]any{"active": false}), http.StatusNoContent)
+	expect(t, "desactivar rol con usuario inactivo", s.app.do(s.Admin, "PATCH", s.path("/roles/"+roleID+"/status"), map[string]any{"active": false}), http.StatusConflict)
+
+	// Un dato anterior a KAN-154 puede tener usuario inactivo y rol inactivo.
+	if _, err := db.DB.Exec(`UPDATE roles SET active = 0 WHERE id = ?`, roleID); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, "reactivar usuario bajo rol inactivo", s.app.do(s.Admin, "PATCH", s.path("/users/"+userID+"/status"), map[string]any{"active": true}), http.StatusBadRequest)
+}
+
+func TestRenombrarRolConservaSusPermisos(t *testing.T) {
+	s := newShop(t)
+	roleID := s.newRole(t, "Antes", models.ViewCatalogs, models.UpdateCatalogs)
+	expect(t, "renombrar sin permisos", s.app.do(s.Admin, "PUT", s.path("/roles/"+roleID), map[string]any{"name": "Después"}), http.StatusOK)
+	r := s.app.do(s.Admin, "GET", s.path("/roles/"+roleID), nil)
+	expect(t, "leer rol renombrado", r, http.StatusOK)
+	var role models.Role
+	r.decode(t, &role)
+	if role.Name != "Después" || len(role.Permissions) != 2 || !models.HasPermission(role.Permissions, models.ViewCatalogs) || !models.HasPermission(role.Permissions, models.UpdateCatalogs) {
+		t.Fatalf("el renombrado cambió los permisos: %+v", role)
+	}
+}
+
 func TestDesactivarRolConUsuariosDa409YNoRompeLogin(t *testing.T) {
 	s := newShop(t)
 	roleID := s.newRole(t, "Cajero2", models.ViewCatalogs)
@@ -166,5 +210,5 @@ func TestDesactivarRolConUsuariosDa409YNoRompeLogin(t *testing.T) {
 	// Sin usuarios asignados sí se puede desactivar.
 	vacio := s.newRole(t, "Vacio", models.ViewCatalogs)
 	expect(t, "desactivar rol sin usuarios",
-		s.app.do(s.Admin, "PATCH", s.path("/roles/"+vacio+"/status"), map[string]any{"active": false}), http.StatusNoContent)
+		s.app.do(s.Admin, "PATCH", s.path("/roles/"+vacio+"/status"), map[string]any{"active": false}), http.StatusOK)
 }

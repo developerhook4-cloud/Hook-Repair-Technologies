@@ -117,7 +117,9 @@ func (r *SaveUserRequest) normalize(requirePassword bool) error {
 
 func emailTaken(email, exceptID string) (bool, error) {
 	var exists bool
-	err := db.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM users WHERE email = ? AND deleted_at IS NULL AND (? = '' OR id <> ?))`,
+	// email_live es el correo solo si no está eliminado: usa el índice único
+	// uq_users_email en vez de email + deleted_at (KAN-153).
+	err := db.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM users WHERE email_live = ? AND (? = '' OR id <> ?))`,
 		email, exceptID, exceptID).Scan(&exists)
 	return exists, err
 }
@@ -183,8 +185,20 @@ func CreateUser(actor *SessionUser, orgID string, r SaveUserRequest) (*User, err
 	if r.Active != nil {
 		active = *r.Active
 	}
-	id, err := insert(db.DB, `INSERT INTO users (organization_id, role_id, name, email, password_hash, active)
-		VALUES (?,?,?,?,?,?)`, orgID, r.RoleID, r.Name, r.Email, hash, active)
+	// El rol se vuelve a comprobar bajo el candado de la organización: DeleteRole
+	// toma el mismo candado, así no se asigna un rol que se está eliminando (KAN-154).
+	var id string
+	err = withTx(func(tx *sql.Tx) error {
+		if err := lockOrganization(tx, orgID); err != nil {
+			return err
+		}
+		if _, err := roleForAssignmentLocked(tx, orgID, r.RoleID); err != nil {
+			return err
+		}
+		id, err = insert(tx, `INSERT INTO users (organization_id, role_id, name, email, password_hash, active)
+			VALUES (?,?,?,?,?,?)`, orgID, r.RoleID, r.Name, r.Email, hash, active)
+		return err
+	})
 	if err != nil {
 		if IsUniqueViolation(err) {
 			return nil, errEmailUnavailable
@@ -224,14 +238,15 @@ func UpdateUser(actor *SessionUser, orgID, userID string, r SaveUserRequest) (*U
 		if err := ensureCanTouchRole(actor, orgID, role); err != nil {
 			return nil, err
 		}
-		if !IsAdminRole(role.Permissions) {
-			if err := ensureAdminRemains(orgID, userID, ""); err != nil {
-				return nil, err
-			}
-		}
 	}
 	if err := ensureEmailAvailable(orgID, r.Email, userID); err != nil {
 		return nil, err
+	}
+	query := `UPDATE users SET name=?, email=?`
+	args := []any{r.Name, r.Email}
+	if r.RoleID != "" {
+		query += `, role_id=?`
+		args = append(args, roleID)
 	}
 	if strings.TrimSpace(r.Password) != "" {
 		hash, err := HashPassword(r.Password)
@@ -239,17 +254,33 @@ func UpdateUser(actor *SessionUser, orgID, userID string, r SaveUserRequest) (*U
 			return nil, err
 		}
 		// Cambiar la contraseña invalida las sesiones abiertas del usuario (KAN-143).
-		_, err = db.DB.Exec(`UPDATE users SET name=?, email=?, role_id=?, password_hash=?, session_version=session_version+1 WHERE organization_id=? AND id=?`,
-			r.Name, r.Email, roleID, hash, orgID, userID)
-		if err != nil {
-			return nil, err
+		query += `, password_hash=?, session_version=session_version+1`
+		args = append(args, hash)
+	}
+	query += ` WHERE organization_id=? AND id=?`
+	args = append(args, orgID, userID)
+	// Una edición que omite roleId no vuelve a escribir el rol: así no restaura
+	// una versión anterior si otro administrador lo cambió mientras tanto.
+	err = withTx(func(tx *sql.Tx) error {
+		if r.RoleID != "" {
+			if err := lockOrganization(tx, orgID); err != nil {
+				return err
+			}
+			perms, err := roleForAssignmentLocked(tx, orgID, roleID)
+			if err != nil {
+				return err
+			}
+			if !IsAdminRole(perms) {
+				if err := ensureAdminRemains(tx, orgID, userID, ""); err != nil {
+					return err
+				}
+			}
 		}
-	} else {
-		_, err = db.DB.Exec(`UPDATE users SET name=?, email=?, role_id=? WHERE organization_id=? AND id=?`,
-			r.Name, r.Email, roleID, orgID, userID)
-		if err != nil {
-			return nil, err
-		}
+		_, err := tx.Exec(query, args...)
+		return err
+	})
+	if err != nil {
+		return nil, err
 	}
 	return GetUser(orgID, userID)
 }
@@ -263,21 +294,36 @@ func SetUserStatus(actor *SessionUser, orgID, userID string, active bool) error 
 	if err := ensureCanTouchUser(actor, orgID, u); err != nil {
 		return err
 	}
-	if !active {
-		if err := ensureAdminRemains(orgID, userID, ""); err != nil {
+	// La comprobación y el cambio se serializan con los cambios de rol (KAN-154).
+	return withTx(func(tx *sql.Tx) error {
+		if err := lockOrganization(tx, orgID); err != nil {
 			return err
 		}
-	}
-	// Activar o desactivar también invalida las sesiones ya emitidas (KAN-143): al
-	// reactivarlo no reviven las cookies de antes.
-	res, err := db.DB.Exec(`UPDATE users SET active=?, session_version=session_version+1 WHERE organization_id=? AND id=? AND deleted_at IS NULL`, active, orgID, userID)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
-	return nil
+		if active {
+			var roleID string
+			if err := tx.QueryRow(`SELECT role_id FROM users WHERE organization_id = ? AND id = ? AND deleted_at IS NULL`, orgID, userID).Scan(&roleID); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					return ErrNotFound
+				}
+				return err
+			}
+			if _, err := roleForAssignmentLocked(tx, orgID, roleID); err != nil {
+				return err
+			}
+		} else if err := ensureAdminRemains(tx, orgID, userID, ""); err != nil {
+			return err
+		}
+		// Activar o desactivar también invalida las sesiones ya emitidas (KAN-143): al
+		// reactivarlo no reviven las cookies de antes.
+		res, err := tx.Exec(`UPDATE users SET active=?, session_version=session_version+1 WHERE organization_id=? AND id=? AND deleted_at IS NULL`, active, orgID, userID)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
 }
 
 // UpdateProfileRequest — "Configurar perfil" del usuario con sesión.
@@ -452,7 +498,8 @@ func Authenticate(email, password string) (*SessionUser, error) {
 	if email == "" || password == "" {
 		return nil, ErrNotFound
 	}
-	u, hash, err := loadSessionUser("u.email = ?", email)
+	// email_live = ? usa el índice único uq_users_email (KAN-153).
+	u, hash, err := loadSessionUser("u.email_live = ?", email)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			// Email inexistente o usuario inactivo: se hace igual una comparación
