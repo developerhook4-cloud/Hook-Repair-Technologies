@@ -9,6 +9,7 @@
   const toggle = document.getElementById('passwordToggle');
   const panel = document.getElementById('passwordPanel');
 
+  form.elements.name.maxLength = 150; // el servidor rechaza más de 150 caracteres
   form.elements.name.value = (Hook.user && Hook.user.name) || '';
   form.elements.email.value = (Hook.user && Hook.user.email) || '';
   ui.passwordToggles(form);
@@ -23,11 +24,16 @@
   toggle.addEventListener('click', () => setOpen(!open));
   toggle.addEventListener('keydown', (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setOpen(!open)));
 
+  const emailChanged = (val) => (val || '').trim().toLowerCase() !== ((Hook.user && Hook.user.email) || '').trim().toLowerCase();
+  form.elements.email.addEventListener('input', () => emailChanged(form.elements.email.value) && setOpen(true));
+
   const v = ui.validator(
     form,
     {
       name: [ui.rules.required, ui.rules.personName],
       email: [ui.rules.required, ui.rules.email],
+      // Cambiar el correo exige la contraseña actual (KAN-165).
+      oldPassword: [[(val, all) => !emailChanged(all.email) || !!val, 'Ingresa tu contraseña actual para cambiar el correo.']],
       newPassword: [ui.rules.password],
       repeatNewPassword: [[(val, all) => !all.newPassword || val === all.newPassword, 'Las contraseñas no coinciden.']],
     },

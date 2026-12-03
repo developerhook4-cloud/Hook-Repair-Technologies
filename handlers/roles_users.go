@@ -216,7 +216,18 @@ func UpdateProfile(c *gin.Context) {
 	if !bindJSON(c, &in) {
 		return
 	}
+	// La contraseña actual se comprueba al cambiar email o contraseña: los
+	// intentos fallidos cuentan en el mismo limitador que el login (KAN-165).
+	ip, email := c.ClientIP(), normalizeLoginEmail(currentUser(c).Email)
+	changesCredentials := normalizeLoginEmail(in.Email) != email || (in.NewPassword != nil && *in.NewPassword != "")
+	if changesCredentials && loginBlocked(ip, email) {
+		tooManyLogins(c)
+		return
+	}
 	if err := models.UpdateProfile(currentUser(c).ID, in); err != nil {
+		if err == models.ErrWrongPassword {
+			loginFailed(ip, email)
+		}
 		if ve, ok := err.(*models.ValidationError); ok {
 			c.JSON(http.StatusBadRequest, gin.H{"message": ve.Msg})
 			return
@@ -224,7 +235,7 @@ func UpdateProfile(c *gin.Context) {
 		respondError(c, err, "profile")
 		return
 	}
-	// Cambiar la contraseña sube la versión de sesiones (las demás sesiones caen);
+	// Cambiar el email o la contraseña sube la versión de sesiones (las demás caen);
 	// esta se vuelve a guardar con la versión nueva para no sacar al usuario.
 	keepSession(c, currentUser(c).ID)
 	c.JSON(http.StatusOK, gin.H{"message": "Perfil actualizado exitosamente."})

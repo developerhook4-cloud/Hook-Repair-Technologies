@@ -157,7 +157,7 @@ func setupRouter() *gin.Engine {
 	// Railway (y cualquier proxy) termina el HTTPS y reenvía la IP original.
 	_ = router.SetTrustedProxies(h.TrustedProxies)
 	// SameOrigin (anti-CSRF) va antes de LoadUser: rechaza sin tocar la base.
-	router.Use(h.SecurityHeaders(), h.SameOrigin())
+	router.Use(h.ProxyDebug(), h.SecurityHeaders(), h.SameOrigin())
 
 	router.SetHTMLTemplate(loadTemplates())
 	// gzip solo para /static y /api; los formatos ya comprimidos se excluyen.

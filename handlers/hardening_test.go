@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -50,6 +51,10 @@ func TestHSTSSoloEnProduccion(t *testing.T) {
 
 func TestSameOrigin(t *testing.T) {
 	gin.SetMode(gin.TestMode)
+	// Proxy de confianza simulado (en producción viene de TRUSTED_PROXIES).
+	prev := trustedNets
+	trustedNets = func() []*net.IPNet { return netsFrom([]string{"10.0.0.0/8"}) }
+	defer func() { trustedNets = prev }()
 	r := gin.New()
 	r.Use(SameOrigin())
 	ok := func(c *gin.Context) { c.String(http.StatusOK, "ok") }
@@ -115,6 +120,7 @@ func resetLimiter() {
 	defer loginLimiter.Unlock()
 	loginLimiter.byIP = map[string][]time.Time{}
 	loginLimiter.byEmail = map[string][]time.Time{}
+	loginLimiter.byEmailIP = map[string][]time.Time{}
 	loginLimiter.lastSweep = time.Time{}
 }
 
@@ -127,7 +133,7 @@ func TestLimitadorContadoresIndependientes(t *testing.T) {
 	if loginBlocked("1.1.1.1", "a@x.com") {
 		t.Fatal("4 fallos no bloquean")
 	}
-	loginSucceeded("a@x.com")
+	loginSucceeded("a@x.com", "1.1.1.1")
 	loginFailed("1.1.1.1", "a@x.com")
 	if loginBlocked("1.1.1.1", "a@x.com") {
 		t.Fatal("el login correcto debía limpiar el contador del email")
@@ -173,11 +179,12 @@ func TestLimitadorBarreVencidosYTieneTope(t *testing.T) {
 	loginLimiter.Lock()
 	loginLimiter.byIP["viejo"] = []time.Time{old}
 	loginLimiter.byEmail["viejo@x.com"] = []time.Time{old}
+	loginLimiter.byEmailIP["viejo@x.com|1.1.1.1"] = []time.Time{old}
 	loginLimiter.Unlock()
 
 	loginBlocked("9.9.9.9", "z@x.com") // dispara el barrido
 	loginLimiter.Lock()
-	if len(loginLimiter.byIP) != 0 || len(loginLimiter.byEmail) != 0 {
+	if len(loginLimiter.byIP) != 0 || len(loginLimiter.byEmail) != 0 || len(loginLimiter.byEmailIP) != 0 {
 		t.Errorf("el barrido debía quitar lo vencido: ip=%d email=%d", len(loginLimiter.byIP), len(loginLimiter.byEmail))
 	}
 	loginLimiter.Unlock()
@@ -187,16 +194,92 @@ func TestLimitadorBarreVencidosYTieneTope(t *testing.T) {
 	loginLimiter.Lock()
 	loginLimiter.lastSweep = time.Now() // sin barrido durante la prueba
 	for i := 0; i < loginMaxKeys; i++ {
-		loginLimiter.byEmail["k"+strconv.Itoa(i)] = []time.Time{time.Now()}
+		loginLimiter.byEmailIP["k"+strconv.Itoa(i)] = []time.Time{time.Now()}
 	}
 	loginLimiter.Unlock()
 	loginFailed("8.8.8.8", "nueva@x.com")
 	loginLimiter.Lock()
 	defer loginLimiter.Unlock()
-	if len(loginLimiter.byEmail) != loginMaxKeys {
-		t.Errorf("el mapa de emails creció pasando el tope: %d", len(loginLimiter.byEmail))
+	if len(loginLimiter.byEmailIP) != loginMaxKeys {
+		t.Errorf("el mapa de email+IP creció pasando el tope: %d", len(loginLimiter.byEmailIP))
 	}
-	if _, ok := loginLimiter.byEmail["k0"]; !ok {
+	if _, ok := loginLimiter.byEmailIP["k0"]; !ok {
 		t.Error("las claves existentes no deben perderse")
+	}
+}
+
+func TestLimitadorEmailMasIP_OtraIPNoQuedaBloqueada(t *testing.T) {
+	resetLimiter()
+	for i := 0; i < loginMaxFailsEmail; i++ {
+		loginFailed("5.5.5.5", "victima@x.com")
+	}
+	if !loginBlocked("5.5.5.5", "victima@x.com") {
+		t.Fatal("5 fallos del par email+IP debían bloquearlo")
+	}
+	if loginBlocked("6.6.6.6", "victima@x.com") {
+		t.Fatal("la víctima desde otra IP no debe quedar bloqueada por fallos ajenos")
+	}
+	// Un login correcto limpia solo el par email+IP.
+	loginSucceeded("victima@x.com", "5.5.5.5")
+	if loginBlocked("5.5.5.5", "victima@x.com") {
+		t.Fatal("el login correcto debía limpiar el par")
+	}
+}
+
+func TestLimitadorTopeGlobalPorEmail(t *testing.T) {
+	resetLimiter()
+	// Ataque distribuido: 1 fallo por IP distinta, ninguna llega a su tope propio.
+	for i := 0; i < loginMaxFailsEmailGlobal; i++ {
+		loginFailed("10.1.0."+strconv.Itoa(i), "v@x.com")
+	}
+	if !loginBlocked("10.9.9.9", "v@x.com") {
+		t.Fatal("el tope global por email debía bloquear desde cualquier IP")
+	}
+	if loginBlocked("10.9.9.9", "otra@x.com") {
+		t.Fatal("otro email no debe quedar bloqueado")
+	}
+}
+
+func TestLimitadorIPSigueTopando(t *testing.T) {
+	resetLimiter()
+	for i := 0; i < loginMaxFailsIP; i++ {
+		loginFailed("7.7.7.7", "e"+strconv.Itoa(i)+"@x.com")
+	}
+	if !loginBlocked("7.7.7.7", "") || !loginBlocked("7.7.7.7", "nuevo@x.com") {
+		t.Fatal("20 fallos de IP debían bloquearla")
+	}
+	if loginBlocked("7.7.7.8", "nuevo@x.com") {
+		t.Fatal("otra IP no debe quedar bloqueada")
+	}
+}
+
+func TestParseTrustedProxies(t *testing.T) {
+	if got := parseTrustedProxies(""); got != nil {
+		t.Errorf("vacío = %v, quiero nil", got)
+	}
+	if got := parseTrustedProxies(" , ,"); got != nil {
+		t.Errorf("solo comas = %v, quiero nil", got)
+	}
+	got := parseTrustedProxies("10.0.0.0/8, 192.168.1.5 ,fd00::/8")
+	want := []string{"10.0.0.0/8", "192.168.1.5", "fd00::/8"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("CSV = %v, quiero %v", got, want)
+	}
+	if got := parseTrustedProxies("basura,999.1.1.1,10.0.0.0/99,1.2.3.4"); strings.Join(got, "|") != "1.2.3.4" {
+		t.Errorf("basura = %v, quiero solo 1.2.3.4", got)
+	}
+	if parseTrustedProxies("basura") != nil {
+		t.Error("solo basura debía dar nil")
+	}
+}
+
+func TestFromTrustedProxyUsaTRUSTED_PROXIES(t *testing.T) {
+	nets := netsFrom(parseTrustedProxies("10.0.0.0/8,203.0.113.7"))
+	in := func(s string) bool { return netsContain(nets, net.ParseIP(s)) }
+	if !in("10.2.3.4") || !in("203.0.113.7") || in("127.0.0.1") || in("203.0.113.8") {
+		t.Fatal("pertenencia a redes de confianza incorrecta")
+	}
+	if netsContain(netsFrom(nil), net.ParseIP("127.0.0.1")) {
+		t.Fatal("sin configuración no se confía en nadie")
 	}
 }
