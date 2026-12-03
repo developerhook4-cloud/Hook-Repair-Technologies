@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -78,9 +79,11 @@ func TestPaginationProducts(t *testing.T) {
 		})
 	}
 
-	for _, q := range []string{"?page=0", "?pageSize=-1", "?pageSize=abc", "?sort=unknown", "?active=maybe"} {
+	for _, q := range []string{"?page=0", "?pageSize=-1", "?pageSize=abc", "?sort=unknown", "?active=maybe", "?q=" + strings.Repeat("a", 201)} {
 		expect(t, q, s.app.do(s.Admin, http.MethodGet, path+q, nil), http.StatusBadRequest)
 	}
+	expect(t, "búsqueda de 200 caracteres Unicode", s.app.do(s.Admin, http.MethodGet, path+"?q="+url.QueryEscape(strings.Repeat("á", 200)), nil), http.StatusOK)
+	expect(t, "búsqueda de 201 caracteres Unicode", s.app.do(s.Admin, http.MethodGet, path+"?q="+url.QueryEscape(strings.Repeat("á", 201)), nil), http.StatusBadRequest)
 
 	r := s.app.do(s.Admin, http.MethodGet, path+"/options?active=true&q=00200&pageSize=1", nil)
 	expect(t, "opciones de productos", r, http.StatusOK)

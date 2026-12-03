@@ -4,17 +4,24 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 
 	"hook-repair/models"
 )
 
+const maxSearchQueryLength = 200
+
 func listResponse[T any](c *gin.Context, entity string, query func(models.ListOptions) (models.Page[T], error)) {
 	params := c.Request.URL.Query()
 	opts := models.ListOptions{
 		Page: 1, PageSize: models.DefaultPageSize,
 		Query: strings.TrimSpace(params.Get("q")), Sort: params.Get("sort"),
+	}
+	if utf8.RuneCountInString(opts.Query) > maxSearchQueryLength {
+		respondError(c, models.Invalid("La búsqueda no puede exceder %d caracteres.", maxSearchQueryLength), entity)
+		return
 	}
 	for _, param := range []struct {
 		name string

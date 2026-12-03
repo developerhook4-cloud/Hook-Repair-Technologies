@@ -210,6 +210,55 @@ test('activeCatalog propaga otros errores y no los deja en caché', async () => 
   assert.equal(calls.length, 2);
 });
 
+test('crear un elemento de catálogo invalida su caché', async () => {
+  let value = 'antes';
+  const { Hook, calls } = load({
+    handler: async (url, init) => {
+      if (init.method === 'POST') {
+        value = 'después';
+        return reply(201, { id: '2' });
+      }
+      return reply(200, { items: [value], total: 1 });
+    },
+  });
+  deepEqual(await Hook.activeCatalog('/api/7/brands'), ['antes']);
+  await Hook.post('/api/7/brands', { name: 'Nueva' });
+  deepEqual(await Hook.activeCatalog('/api/7/brands'), ['después']);
+  assert.equal(calls.length, 3);
+});
+
+test('editar un elemento de catálogo invalida su caché', async () => {
+  let value = 'antes';
+  const { Hook, calls } = load({
+    handler: async (url, init) => {
+      if (init.method === 'PUT') {
+        value = 'después';
+        return reply(200, { id: '1' });
+      }
+      return reply(200, { items: [value], total: 1 });
+    },
+  });
+  deepEqual(await Hook.activeCatalog('/api/7/categories'), ['antes']);
+  await Hook.put('/api/7/categories/1', { name: 'Editada' });
+  deepEqual(await Hook.activeCatalog('/api/7/categories'), ['después']);
+  assert.equal(calls.length, 3);
+});
+
+test('un alta o edición fallida conserva la caché del catálogo', async () => {
+  const { Hook, calls } = load({
+    handler: async (url, init) => {
+      if (init.method === 'POST' || init.method === 'PUT') return reply(409, { detail: 'Duplicado' });
+      return reply(200, { items: ['original'], total: 1 });
+    },
+  });
+  const first = Hook.activeCatalog('/api/7/brands');
+  deepEqual(await first, ['original']);
+  await assert.rejects(Hook.post('/api/7/brands', { name: 'Duplicada' }), (err) => err.status === 409);
+  await assert.rejects(Hook.put('/api/7/brands/1', { name: 'Duplicada' }), (err) => err.status === 409);
+  assert.equal(Hook.activeCatalog('/api/7/brands'), first);
+  assert.equal(calls.length, 3);
+});
+
 test('logout manda al login aunque la llamada falle', async () => {
   const ok = load({ handler: async () => reply(204) });
   await ok.Hook.logout();
