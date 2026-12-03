@@ -310,3 +310,28 @@ func TestDashboardSummaryRequiresInventoryView(t *testing.T) {
 		http.StatusForbidden,
 	)
 }
+
+// KAN-105: el conteo de clientes activos solo se entrega con Customers.View.
+func TestDashboardSummaryHidesClientsWithoutCustomersView(t *testing.T) {
+	s := newShop(t)
+	a := s.app
+
+	var adminSummary map[string]any
+	r := a.do(s.Admin, "GET", s.path("/dashboard/summary"), nil)
+	expect(t, "Administrador GET dashboard summary", r, http.StatusOK)
+	r.decode(t, &adminSummary)
+	if _, ok := adminSummary["activeClientsCount"]; !ok {
+		t.Errorf("con Customers.View el resumen debería incluir activeClientsCount: %s", r)
+	}
+
+	inventoryRole := s.newRole(t, "Solo inventario", models.ViewInventory)
+	_, _, inventoryUser := s.newUser(t, inventoryRole)
+
+	var summary map[string]any
+	r = a.do(inventoryUser, "GET", s.path("/dashboard/summary"), nil)
+	expect(t, "rol sin Customers.View GET dashboard summary", r, http.StatusOK)
+	r.decode(t, &summary)
+	if _, ok := summary["activeClientsCount"]; ok {
+		t.Errorf("sin Customers.View el resumen no debería incluir activeClientsCount: %s", r)
+	}
+}

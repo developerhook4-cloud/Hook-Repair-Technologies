@@ -18,7 +18,7 @@ type DashboardLowStockProduct struct {
 type DashboardSummary struct {
 	LowStockProductsCount int                        `json:"lowStockProductsCount"`
 	PendingOrdersCount    int                        `json:"pendingOrdersCount"`
-	ActiveClientsCount    int                        `json:"activeClientsCount"`
+	ActiveClientsCount    *int                       `json:"activeClientsCount,omitempty"`
 	LowStockProducts      []DashboardLowStockProduct `json:"lowStockProducts"`
 	RecentMovements       []Movement                 `json:"recentMovements"`
 }
@@ -55,15 +55,6 @@ func GetDashboardSummary(orgID string) (*DashboardSummary, error) {
 		POInProgress,
 		POReceivedPartially,
 	).Scan(&summary.PendingOrdersCount); err != nil {
-		return nil, err
-	}
-
-	if err := db.DB.QueryRow(`
-		SELECT COUNT(*)
-		FROM customers
-		WHERE organization_id = ? AND active = 1 AND deleted_at IS NULL`,
-		orgID,
-	).Scan(&summary.ActiveClientsCount); err != nil {
 		return nil, err
 	}
 
@@ -131,4 +122,16 @@ func GetDashboardSummary(orgID string) (*DashboardSummary, error) {
 	}
 
 	return summary, nil
+}
+
+// CountActiveCustomers — clientes activos de la organización (requiere Customers.View).
+func CountActiveCustomers(orgID string) (int, error) {
+	var count int
+	err := db.DB.QueryRow(`
+		SELECT COUNT(*)
+		FROM customers
+		WHERE organization_id = ? AND active = 1 AND deleted_at IS NULL`,
+		orgID,
+	).Scan(&count)
+	return count, err
 }

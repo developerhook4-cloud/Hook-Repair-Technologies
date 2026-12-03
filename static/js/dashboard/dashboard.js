@@ -7,6 +7,7 @@
   const esc = ui.esc;
   const endpoint = Hook.org('dashboard/summary');
   const root = document.getElementById('dashboard');
+  const INVENTORY_VIEW = 'Inventory.View';
 
   const movementLabels = {
     Entry: 'Entrada',
@@ -90,11 +91,25 @@
       .join('');
   }
 
+  function clientsKpi(count) {
+    if (count === undefined) return '';
+    return `
+        <article class="dashboard__kpi dashboard__kpi--success">
+          <div class="dashboard__kpi-icon">
+            <i class="fa-solid fa-users"></i>
+          </div>
+          <div>
+            <p>Clientes activos</p>
+            <strong>${count}</strong>
+          </div>
+        </article>`;
+  }
+
   function render(summary) {
     const hasNoData =
       summary.lowStockProductsCount === 0 &&
       summary.pendingOrdersCount === 0 &&
-      summary.activeClientsCount === 0 &&
+      !summary.activeClientsCount &&
       summary.recentMovements.length === 0;
 
     root.innerHTML = `
@@ -129,15 +144,7 @@
           </div>
         </article>
 
-        <article class="dashboard__kpi dashboard__kpi--success">
-          <div class="dashboard__kpi-icon">
-            <i class="fa-solid fa-users"></i>
-          </div>
-          <div>
-            <p>Clientes activos</p>
-            <strong>${summary.activeClientsCount}</strong>
-          </div>
-        </article>
+        ${clientsKpi(summary.activeClientsCount)}
       </section>
 
       <section class="dashboard__grid">
@@ -167,7 +174,23 @@
       </section>`;
   }
 
+  function renderNoPermission() {
+    root.innerHTML = `
+      <section class="dashboard__empty">
+        <div class="dashboard__empty-icon">
+          <i class="fa-solid fa-lock"></i>
+        </div>
+        <h2>Resumen no disponible</h2>
+        <p>Tu rol no tiene permiso para ver el inventario. Usa el menú para ir a las secciones a las que tienes acceso.</p>
+      </section>`;
+  }
+
   async function load() {
+    if (!Hook.can(INVENTORY_VIEW)) {
+      renderNoPermission();
+      return;
+    }
+
     try {
       const summary = await Hook.get(endpoint);
       render(summary);
