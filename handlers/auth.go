@@ -36,7 +36,7 @@ const (
 	loginMaxFailsEmail       = 5
 	loginMaxFailsEmailGlobal = 50
 	loginMaxFailsIP          = 20
-	loginWindow        = 15 * time.Minute
+	loginWindow              = 15 * time.Minute
 	// loginMaxKeys — tope de claves por mapa; lleno (tras barrer lo vencido) ya
 	// no se siguen claves nuevas, así un barrido de correos inventados no agota
 	// la memoria.
