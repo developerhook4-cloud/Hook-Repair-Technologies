@@ -67,7 +67,7 @@ func TestPurchaseOrderReceiptOnlyReceivesListedLines(t *testing.T) {
 	assertProductInventory(t, regular, 0, 0)
 
 	r := receive(map[string]any{
-		"purchaseOrderLineId": lines[serialized], "receivedQuantity": 1, "serials": []string{"PARCIAL-" + unique()},
+		"purchaseOrderLineId": lines[serialized], "receivedQuantity": 1, "serials": []string{"PARCIAL" + unique()},
 	})
 	expect(t, "recepción parcial con renglón omitido", r, http.StatusCreated)
 	var created struct{ ID string }
@@ -92,7 +92,7 @@ func TestPurchaseOrderReceiptOnlyReceivesListedLines(t *testing.T) {
 	assertProductInventory(t, regular, 0, 0)
 
 	r = receive(
-		map[string]any{"purchaseOrderLineId": lines[serialized], "receivedQuantity": 1, "serials": []string{"RESTO-" + unique()}},
+		map[string]any{"purchaseOrderLineId": lines[serialized], "receivedQuantity": 1, "serials": []string{"RESTO" + unique()}},
 		map[string]any{"purchaseOrderLineId": lines[regular]},
 	)
 	expect(t, "recepción del resto de una orden mixta", r, http.StatusCreated)

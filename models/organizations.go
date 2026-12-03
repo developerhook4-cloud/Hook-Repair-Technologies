@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"log"
+	"net/url"
 	"strings"
 
 	"hook-repair/db"
@@ -71,8 +72,15 @@ func (r *SaveOrganizationRequest) normalize() error {
 	}
 	// phone1 / phone2 se mantienen iguales a los dos primeros números.
 	r.Phone1, r.Phone2 = legacyPhones(r.phones)
+	r.Website = strings.TrimSpace(r.Website)
 	if runeLen(r.Website) > 500 {
 		return Invalid("La página web no puede pasar de 500 caracteres.")
+	}
+	if r.Website != "" {
+		u, err := url.Parse(r.Website)
+		if err != nil || !u.IsAbs() || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return Invalid("La página web debe ser una URL http o https válida (ej. https://ejemplo.com).")
+		}
 	}
 	if r.Address == nil {
 		r.Address = &Address{}
@@ -159,6 +167,9 @@ func GetOrganization(id string) (*Organization, error) {
 // CreateOrganization crea la organización y sus roles por defecto.
 func CreateOrganization(r SaveOrganizationRequest) (*Organization, error) {
 	if err := r.normalize(); err != nil {
+		return nil, err
+	}
+	if err := orgNameOrEmailTaken(r.Name, r.Email, ""); err != nil {
 		return nil, err
 	}
 	active := true
@@ -327,6 +338,9 @@ func UpdateOrganization(id string, r SaveOrganizationRequest) (*Organization, er
 		return nil, err
 	}
 	if _, err := GetOrganization(id); err != nil {
+		return nil, err
+	}
+	if err := orgNameOrEmailTaken(r.Name, r.Email, id); err != nil {
 		return nil, err
 	}
 	err := withTx(func(tx *sql.Tx) error {

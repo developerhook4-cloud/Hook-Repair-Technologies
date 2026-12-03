@@ -122,6 +122,9 @@ func CreateMovement(orgID string, r MovementRequest) (*Movement, error) {
 	if t == MovementAdjustment && r.Quantity == 0 {
 		return nil, Invalid("La cantidad de un ajuste no puede ser cero.")
 	}
+	if r.Quantity > maxStock || r.Quantity < -maxStock {
+		return nil, Invalid("La cantidad no puede pasar de 1,000,000 piezas.")
+	}
 	if runeLen(strVal(r.Reason)) > 500 {
 		return nil, Invalid("El motivo no puede pasar de 500 caracteres.")
 	}
