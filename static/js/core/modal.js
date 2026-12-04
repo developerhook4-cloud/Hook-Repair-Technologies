@@ -1,0 +1,177 @@
+(function () {
+  'use strict';
+  const { ui } = window.Hook;
+  const esc = ui.esc;
+
+  // ── Modales ─────────────────────────────────────────────────────────
+
+  const openModals = [];
+
+  /**
+   * Abre un modal. `content` es el HTML de la tarjeta interior.
+   * opts.layer: 'top' para un modal encima de otro (alta rápida, recibir mercancía);
+   * opts.overlay: clase extra para el fondo; opts.onClose se llama al cerrar.
+   * Devuelve { el, card, close }.
+   */
+  ui.modal = function (content, opts = {}) {
+    const overlay = ui.el(
+      `<div class="modal-overlay${opts.layer === 'top' ? ' modal-overlay--top' : ''}${opts.overlay ? ' ' + opts.overlay : ''}" role="dialog" aria-modal="true"></div>`
+    );
+    overlay.innerHTML = content;
+    document.body.appendChild(overlay);
+    document.body.classList.add('has-modal');
+
+    const api = {
+      el: overlay,
+      card: overlay.firstElementChild,
+      close() {
+        const i = openModals.indexOf(api);
+        if (i >= 0) openModals.splice(i, 1);
+        overlay.remove();
+        if (!openModals.length) document.body.classList.remove('has-modal');
+        if (opts.onClose) opts.onClose();
+      },
+    };
+    openModals.push(api);
+    overlay.addEventListener('click', (e) => {
+      if (e.target.closest('[data-close]')) api.close();
+    });
+    const first = overlay.querySelector('input:not([readonly]):not([type=checkbox]), textarea');
+    if (first && opts.autofocus !== false) setTimeout(() => first.focus(), 30);
+    return api;
+  };
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && openModals.length) {
+      if (document.querySelector('[data-dd-open]')) return ui.closeAllDropdowns();
+      openModals[openModals.length - 1].close();
+    }
+  });
+
+  /** Encabezado estándar de los modales (título + botón de cerrar). */
+  ui.modalHeader = (title, extra = '') => `
+    <div class="modal-header">
+      <div class="modal-header__title"><h2 class="heading-5">${esc(title)}</h2>${extra}</div>
+      <button type="button" data-close class="modal-close" aria-label="Cerrar">${ui.icon('xmark')}</button>
+    </div>`;
+
+  /**
+   * Modal de "Eliminar …" (triángulo rojo, Cancelar / Sí, eliminar).
+   * onConfirm puede ser async; si falla, el modal se queda abierto.
+   */
+  ui.confirmDelete = function ({ title, message, name, detail, confirmText = 'Sí, eliminar', onConfirm }) {
+    const m = ui.modal(`
+      <div class="modal-card modal-card--confirm">
+        <div class="confirm__icon">${ui.icon('triangle-exclamation')}</div>
+        <h3 class="heading-5 confirm__title">${esc(title)}</h3>
+        <p class="body-normal confirm__text">
+          ${esc(message)} <strong>“${esc(name)}”</strong>?
+          ${detail ? `<strong class="confirm__detail">${esc(detail)}</strong>` : ''}
+        </p>
+        <div class="confirm__actions">
+          <button type="button" data-close class="btn btn--soft confirm__btn">Cancelar</button>
+          <button type="button" data-confirm class="btn btn--primary confirm__btn">${esc(confirmText)}</button>
+        </div>
+      </div>`);
+    const btn = m.el.querySelector('[data-confirm]');
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try {
+        await onConfirm();
+        m.close();
+      } catch (err) {
+        btn.disabled = false;
+        ui.error(err);
+      }
+    });
+    return m;
+  };
+
+  /** Pone un botón en "cargando" mientras corre fn (evita dobles envíos). */
+  ui.busy = async function (button, fn) {
+    if (button.dataset.busy) return;
+    button.dataset.busy = '1';
+    const wasDisabled = button.disabled;
+    button.disabled = true;
+    try {
+      return await fn();
+    } finally {
+      delete button.dataset.busy;
+      button.disabled = wasDisabled;
+    }
+  };
+
+  // ── Alta rápida desde otro formulario ───────────────────────────────
+
+  /**
+   * Botón "+ Nueva" para la etiqueta de un campo: crea el registro sin salir
+   * del formulario actual (categoría, marca, modelo, proveedor…).
+   */
+  ui.quickAddBtn = (key, text = 'Nueva') =>
+    `<button type="button" data-quick-add="${key}" class="label-small quick-add">${ui.icon('plus')} ${esc(text)}</button>`;
+
+  /**
+   * Modal pequeño encima del actual para dar de alta un registro.
+   *  title, fields: [{ name, label, type, placeholder, required, phone }]
+   *  note: texto opcional arriba de los campos
+   *  validate(values) → '' o mensaje de error
+   *  save(values) → Promise con el registro creado ({ id, name, ... })
+   *  onCreated(record)
+   */
+  ui.quickAdd = function ({ title, fields, note = '', validate, save, onCreated }) {
+    const m = ui.modal(
+      `<div class="modal-card modal-card--sm">
+        <div class="modal-body">
+          ${ui.modalHeader(title)}
+          ${note ? `<p class="body-normal modal-note">${esc(note)}</p>` : ''}
+          <div class="form-stack" data-form>
+            ${fields
+              .map((f) =>
+                ui.field({ label: f.label, name: f.name, type: f.type || 'text', placeholder: f.placeholder || '', required: f.required, phone: f.phone, extra: 'autocomplete="off"' })
+              )
+              .join('')}
+            <small data-error class="label-small field__error" hidden></small>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" data-close class="btn btn--muted">Cancelar</button>
+          <button type="button" data-save disabled class="btn btn--primary">Crear</button>
+        </div>
+      </div>`,
+      { layer: 'top' }
+    );
+    const form = m.el.querySelector('[data-form]');
+    const btn = m.el.querySelector('[data-save]');
+    const errEl = m.el.querySelector('[data-error]');
+    ui.phoneInputs(form);
+    const values = () => {
+      const v = ui.formValues(form);
+      Object.keys(v).forEach((k) => (v[k] = String(v[k]).trim()));
+      return v;
+    };
+    const check = () => {
+      const v = values();
+      const missing = fields.some((f) => f.required && !v[f.name]);
+      const msg = missing ? '' : validate ? validate(v) : '';
+      errEl.hidden = !msg;
+      errEl.textContent = msg || '';
+      btn.disabled = missing || !!msg;
+    };
+    form.addEventListener('input', check);
+    form.addEventListener('keydown', (e) => e.key === 'Enter' && !btn.disabled && btn.click());
+    check();
+    btn.addEventListener('click', () =>
+      ui.busy(btn, async () => {
+        try {
+          const rec = await save(values());
+          m.close();
+          ui.toast('Registro creado');
+          if (onCreated) onCreated(rec);
+        } catch (err) {
+          ui.error(err, 'No se pudo crear el registro.');
+        }
+      })
+    );
+    return m;
+  };
+})();
