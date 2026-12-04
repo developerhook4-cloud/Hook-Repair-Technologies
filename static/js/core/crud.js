@@ -120,12 +120,13 @@
       return onLoad ? Promise.all([result, onLoad()]) : result;
     }
 
-    function confirm(row, { path, detail }) {
+    function confirm(row, { path, detail }, button) {
       return ui.confirmDelete({
         title: labels.deleteTitle,
         message: labels.deleteQuestion,
         name: row.name,
         detail,
+        returnFocus: button,
         onConfirm: async () => {
           await Hook.del(path);
           const reload = deletion?.reload || load;
@@ -143,10 +144,10 @@
 
     function remove(row, button) {
       const path = endpoint + '/' + row.id;
-      if (!deletion?.prepare) return confirm(row, { path });
+      if (!deletion?.prepare) return confirm(row, { path }, button);
       return ui.busy(button, async () => {
         try {
-          confirm(row, await deletion.prepare(path));
+          confirm(row, await deletion.prepare(path), button);
         } catch (err) {
           ui.error(err, labels.deletePreviewError);
         }

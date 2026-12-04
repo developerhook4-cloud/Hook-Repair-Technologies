@@ -6,6 +6,35 @@
   // ── Modales ─────────────────────────────────────────────────────────
 
   const openModals = [];
+  const background = new Set();
+  const focusSelector = 'a[href], button, input:not([type=hidden]), select, textarea, [tabindex]';
+  let lastTrigger;
+  const topModal = () => openModals.at(-1);
+  const focusable = (modal) => Array.from(modal.el.querySelectorAll(focusSelector))
+    .filter((el) => el.tabIndex >= 0 && !el.matches(':disabled') && el.getClientRects().length);
+  document.addEventListener('click', (e) => {
+    lastTrigger = e.target.closest('button, a[href]');
+  }, true);
+
+  function syncModalBackground() {
+    const top = topModal();
+    for (const el of background) el.inert = false;
+    background.clear();
+    if (!top) return;
+    for (const el of document.body.children) {
+      if (el === top.el || el.inert || el.matches('script, style, #hook-toast')) continue;
+      el.inert = true;
+      background.add(el);
+    }
+  }
+
+  function focusModal(modal) {
+    const controls = focusable(modal);
+    const preferred = controls.find((el) => el.matches('[data-initial-focus]')) ||
+      controls.find((el) => el.matches('input:not([readonly]):not([type=checkbox]):not([type=radio]), textarea:not([readonly])'));
+    const target = modal.autofocus ? preferred || controls[0] : modal.heading;
+    (target || modal.el).focus({ preventScroll: true });
+  }
 
   /**
    * Abre un modal. `content` es el HTML de la tarjeta interior.
@@ -14,37 +43,72 @@
    * Devuelve { el, card, close }.
    */
   ui.modal = function (content, opts = {}) {
+    const focused = document.activeElement;
+    const opener = opts.returnFocus || (focused === document.body ? lastTrigger : focused);
     const overlay = ui.el(
-      `<div class="modal-overlay${opts.layer === 'top' ? ' modal-overlay--top' : ''}${opts.overlay ? ' ' + opts.overlay : ''}" role="dialog" aria-modal="true"></div>`
+      `<div class="modal-overlay${opts.layer === 'top' ? ' modal-overlay--top' : ''}${opts.overlay ? ' ' + opts.overlay : ''}" role="dialog" aria-modal="true" tabindex="-1"></div>`
     );
     overlay.innerHTML = content;
+    const heading = overlay.querySelector('h1, h2, h3, h4, h5, h6');
+    if (heading) {
+      heading.id ||= ui.id('dialog-title');
+      heading.tabIndex = -1;
+      overlay.setAttribute('aria-labelledby', heading.id);
+    } else {
+      overlay.setAttribute('aria-label', opts.label || 'Diálogo');
+    }
     document.body.appendChild(overlay);
     document.body.classList.add('has-modal');
 
     const api = {
       el: overlay,
       card: overlay.firstElementChild,
+      heading,
+      autofocus: opts.autofocus !== false,
       close() {
         const i = openModals.indexOf(api);
-        if (i >= 0) openModals.splice(i, 1);
+        if (i < 0) return;
+        const wasTop = api === topModal();
+        openModals.splice(i, 1);
         overlay.remove();
+        syncModalBackground();
         if (!openModals.length) document.body.classList.remove('has-modal');
         if (opts.onClose) opts.onClose();
+        if (!wasTop) return;
+        if (opener?.isConnected && !opener.matches(':disabled') && !opener.closest('[inert]')) {
+          opener.focus({ preventScroll: true });
+        } else if (topModal()) {
+          focusModal(topModal());
+        } else {
+          document.querySelector('main[tabindex="-1"]')?.focus({ preventScroll: true });
+        }
       },
     };
     openModals.push(api);
+    syncModalBackground();
     overlay.addEventListener('click', (e) => {
       if (e.target.closest('[data-close]')) api.close();
     });
-    const first = overlay.querySelector('input:not([readonly]):not([type=checkbox]), textarea');
-    if (first && opts.autofocus !== false) setTimeout(() => first.focus(), 30);
+    queueMicrotask(() => {
+      if (api === topModal() && !overlay.contains(document.activeElement)) focusModal(api);
+    });
     return api;
   };
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && openModals.length) {
-      if (document.querySelector('[data-dd-open]')) return ui.closeAllDropdowns();
-      openModals[openModals.length - 1].close();
+    const modal = topModal();
+    if (!modal || e.defaultPrevented) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      modal.close();
+    } else if (e.key === 'Tab') {
+      const controls = focusable(modal);
+      const focused = document.activeElement;
+      const direction = e.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+      if (!modal.el.contains(focused) || !controls.some((el) => focused.compareDocumentPosition(el) & direction)) {
+        e.preventDefault();
+        (controls[e.shiftKey ? controls.length - 1 : 0] || modal.el).focus();
+      }
     }
   });
 
@@ -59,7 +123,7 @@
    * Modal de "Eliminar …" (triángulo rojo, Cancelar / Sí, eliminar).
    * onConfirm puede ser async; si falla, el modal se queda abierto.
    */
-  ui.confirmDelete = function ({ title, message, name, detail, confirmText = 'Sí, eliminar', onConfirm }) {
+  ui.confirmDelete = function ({ title, message, name, detail, confirmText = 'Sí, eliminar', onConfirm, returnFocus }) {
     const m = ui.modal(`
       <div class="modal-card modal-card--confirm">
         <div class="confirm__icon">${ui.icon('triangle-exclamation')}</div>
@@ -72,7 +136,7 @@
           <button type="button" data-close class="btn btn--soft confirm__btn">Cancelar</button>
           <button type="button" data-confirm class="btn btn--primary confirm__btn">${esc(confirmText)}</button>
         </div>
-      </div>`);
+    </div>`, { returnFocus });
     const btn = m.el.querySelector('[data-confirm]');
     btn.addEventListener('click', async () => {
       btn.disabled = true;

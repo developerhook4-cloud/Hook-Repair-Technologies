@@ -52,7 +52,21 @@ test('statusPill y actionBtn arman el HTML esperado', () => {
   assert.match(ui.statusPill(false), /pill--danger[^>]*>Inactivo</);
   const btn = ui.actionBtn('edit', 'pen', 'Editar "x"');
   assert.match(btn, /data-action="edit"/);
+  assert.match(btn, /aria-label="Editar &quot;x&quot;"/);
   assert.match(btn, /title="Editar &quot;x&quot;"/);
+});
+
+test('cada campo enlaza su etiqueta y ayudas con un identificador propio', () => {
+  const props = { label: 'Correo', name: 'email', required: true, hint: 'Usa tu correo de trabajo.' };
+  const first = ui.field(props);
+  const id = first.match(/<label for="([^"]+)"/)[1];
+  assert.ok(first.includes(`<input id="${id}"`));
+  assert.ok(first.includes(`aria-describedby="${id}-error ${id}-hint"`));
+  assert.ok(first.includes('aria-required="true"'));
+  assert.ok(first.includes(`id="${id}-error"`));
+  assert.ok(first.includes(`id="${id}-hint"`));
+  assert.ok(!ui.field(props).includes(`for="${id}"`));
+  assert.match(ui.ddField({ label: 'Rol', id: 'ddRole' }), /<label for="ddRole-trigger"[^>]*>Rol<\/label>/);
 });
 
 test('cardButtons no muestra nada sin permisos y respeta cada permiso', () => {

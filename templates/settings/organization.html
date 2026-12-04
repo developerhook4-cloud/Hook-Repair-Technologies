@@ -9,8 +9,8 @@
           {{template "input" dict "Label" "Nombre" "Name" "name" "Placeholder" "Nombre" "Required" true}}
           {{template "input" dict "Label" "Email" "Name" "email" "Type" "email" "Placeholder" "ejemplo@ejemplo.com" "Required" true}}
           <div class="org-form__full">
-            <label class="label-normal field__label">Teléfonos</label>
-            <div id="orgPhones"></div>
+            <span id="orgPhonesLabel" class="label-normal field__label">Teléfonos</span>
+            <div id="orgPhones" role="group" aria-labelledby="orgPhonesLabel"></div>
           </div>
           <div class="org-form__half">
             {{template "input" dict "Label" "Página web" "Name" "website" "Placeholder" "https://www.ejemplo.com"}}

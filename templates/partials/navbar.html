@@ -3,12 +3,12 @@
 <div class="userbar-outer">
   <header class="userbar-row">
     <div class="userbar" id="userbar">
-      <button type="button" class="userbar__trigger" aria-haspopup="true" aria-expanded="false">
-        <span class="userbar__avatar">{{initials .User.Name}}</span>
+      <button type="button" class="userbar__trigger" aria-label="{{initials .User.Name}} {{.User.Name}}, menú de cuenta" aria-controls="userbar-menu" aria-expanded="false">
+        <span class="userbar__avatar" aria-hidden="true">{{initials .User.Name}}</span>
         <span class="userbar__name">{{.User.Name}}</span>
         <i class="fa-solid fa-chevron-down userbar__caret"></i>
       </button>
-      <div class="userbar__menu">
+      <div class="userbar__menu" id="userbar-menu" inert>
         <div class="userbar__head">
           <span class="userbar__avatar userbar__avatar--lg">{{initials .User.Name}}</span>
           <div class="userbar__who">

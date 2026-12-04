@@ -268,17 +268,17 @@
 
 .dashboard__movement-type--entry {
   background: var(--success-soft);
-  color: var(--success);
+  color: #097332;
 }
 
 .dashboard__movement-type--exit {
   background: var(--error-soft);
-  color: var(--error);
+  color: var(--error-darker);
 }
 
 .dashboard__movement-type--adjustment {
   background: var(--warning-soft);
-  color: var(--warning);
+  color: #805504;
 }
 
 @media (max-width: 900px) {

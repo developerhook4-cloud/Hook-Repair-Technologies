@@ -22,8 +22,8 @@
 .btn--primary:hover:not(:disabled), .btn--primary-dark:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); box-shadow: 0 14px 30px -8px rgba(241, 49, 76, 0.5); }
 .btn--soft, .btn--muted, .btn--light, .btn--outline { background: var(--white); border-color: var(--line); color: var(--ink); }
 .btn--soft:hover:not(:disabled), .btn--muted:hover:not(:disabled), .btn--light:hover:not(:disabled), .btn--outline:hover:not(:disabled) { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-hover); }
-.btn--success { background: #1f9d55; border-color: #1f9d55; color: var(--white); box-shadow: 0 10px 24px -8px rgba(31, 157, 85, 0.45); }
-.btn--success:hover:not(:disabled) { background: #17803f; border-color: #17803f; }
+.btn--success { background: #167542; border-color: #167542; color: var(--white); box-shadow: 0 10px 24px -8px rgba(31, 157, 85, 0.45); }
+.btn--success:hover:not(:disabled) { background: #125e35; border-color: #125e35; }
 .btn--dark { background: var(--ink); border-color: var(--ink); color: var(--white); }
 
 .btn--lg { padding: 13px 28px; font-size: 14px; }
@@ -76,7 +76,7 @@
   font-size: 14px; line-height: 20px; color: var(--ink);
   transition: border-color 0.2s var(--ease-out), box-shadow 0.2s var(--ease-out);
 }
-.input::placeholder, .textarea::placeholder { color: #b3b6bf; }
+.input::placeholder, .textarea::placeholder { color: var(--muted); }
 .input:hover, .textarea:hover { border-color: var(--accent-border); }
 .input:focus, .textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
 .input[readonly] { background: #fbf8f9; }
@@ -197,7 +197,7 @@
 }
 .dd__button--solid:hover { background: var(--accent-hover); }
 .dd__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dd__label.is-placeholder { color: #b3b6bf; }
+.dd__label.is-placeholder { color: var(--muted); }
 .dd__button--solid .dd__label.is-placeholder { color: inherit; }
 .dd__chevron { flex-shrink: 0; font-size: 12px; color: var(--muted); transition: transform 0.3s var(--ease-out); }
 .dd__button--solid .dd__chevron { color: inherit; }
@@ -216,10 +216,13 @@
 .dd__option { padding: 9px 12px; border-radius: 9px; cursor: pointer; color: var(--ink); transition: background 0.16s var(--ease-out), color 0.16s var(--ease-out); }
 .dd__option:hover { background: var(--accent-soft); color: var(--accent-hover); }
 .dd__option.is-selected { background: var(--accent); color: var(--white); }
+.dd__list:focus-visible { outline: none; }
+.dd__list:focus-visible .dd__option.is-highlighted { outline: 2px solid var(--ink); outline-offset: -2px; }
 .dd__option--none { color: var(--muted); }
-.dd__empty { padding: 10px 12px; color: var(--muted); font-weight: 400; }
+.dd__empty { margin: 0; padding: 10px 12px; color: var(--muted); font-size: 13.5px; line-height: 20px; font-weight: 400; }
 .dd__search { width: 100%; margin-bottom: 6px; }
 .dd__more { width: 100%; text-align: left; }
+.dd__more[aria-disabled="true"] { cursor: wait; }
 
 /* ---------- Paginación ---------- */
 .pager { width: 100%; margin-top: auto; display: flex; align-items: center; color: var(--muted); font-size: 13px !important; font-weight: 600; }
@@ -247,6 +250,7 @@
 @media (min-width: 768px) { .pager__goto { display: flex; } }
 .pager--center .pager__goto { position: absolute; right: 0; }
 .pager__goto-input { width: 40px; height: 30px; padding: 0; text-align: center; background: var(--white); border: 1px solid var(--line); border-radius: 9px; font-size: 12.5px; color: var(--ink); outline: none; }
+.pager__goto-input:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
 .pager__goto-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 
 /* ---------- Tabla (Servicios, Clientes, Productos…) ---------- */
@@ -261,6 +265,7 @@
 .data-table__th--actions { width: 140px; min-width: 140px; text-align: right; }
 .data-table__head { width: 100%; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .data-table__head.is-sortable { cursor: pointer; transition: color 0.2s; }
+.data-table__head.is-sortable { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
 .data-table__head.is-sortable:hover { color: var(--accent); }
 .data-table__sort-icon { font-size: 10px; color: #c9ccd3; }
 .data-table__sort-icon.is-active { color: var(--accent); }

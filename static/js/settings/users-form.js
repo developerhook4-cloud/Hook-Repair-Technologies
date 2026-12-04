@@ -6,12 +6,8 @@
   Hook.userForm = function (endpoint, load) {
     const emailRe = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
-    const plain = (label, name, value, placeholder, type = 'text') => `
-      <div class="field">
-        <label class="label-normal field__label">${label}</label>
-        <input type="${type}" name="${name}" value="${ui.esc(value || '')}" placeholder="${ui.esc(placeholder)}" autocomplete="off"
-               class="input" />
-      </div>`;
+    const plain = (label, name, value, placeholder, type = 'text') =>
+      ui.field({ label, name, value, placeholder, type, extra: 'autocomplete="off"' });
 
     async function openModal(user) {
       try {
@@ -24,6 +20,8 @@
 
     function showModal(user, roles) {
       const editing = !!user;
+      const passwordId = ui.id('user-password');
+      const confirmId = ui.id('user-confirm-password');
       const u = user || {};
       const cur = { roleId: editing ? u.roleId : null, active: editing ? u.active : true };
       const m = ui.modal(`
@@ -34,16 +32,16 @@
               ${plain('Nombre', 'name', u.name, 'Nombre del empleado')}
               ${plain('Email', 'email', u.email, 'email@empresa.com', 'email')}
               <div class="field">
-                <label class="label-normal field__label">${editing ? 'Nueva contraseña (opcional)' : 'Contraseña'}</label>
-                <input type="password" name="password" placeholder="${editing ? 'Déjala vacía para no cambiarla' : 'Introduzca una contraseña'}" autocomplete="new-password"
+                <label for="${passwordId}" class="label-normal field__label">${editing ? 'Nueva contraseña (opcional)' : 'Contraseña'}</label>
+                <input id="${passwordId}" type="password" name="password" aria-describedby="${passwordId}-hint" placeholder="${editing ? 'Déjala vacía para no cambiarla' : 'Introduzca una contraseña'}" autocomplete="new-password"
                        class="input" />
-                <span data-pass-hint class="label-small field__hint">${ui.PASSWORD_HINT}</span>
+                <span id="${passwordId}-hint" data-pass-hint class="label-small field__hint">${ui.PASSWORD_HINT}</span>
               </div>
               <div class="field">
-                <label class="label-normal field__label">Confirmar contraseña</label>
-                <input type="password" name="confirmPassword" placeholder="Confirme la contraseña" autocomplete="new-password"
+                <label for="${confirmId}" class="label-normal field__label">Confirmar contraseña</label>
+                <input id="${confirmId}" type="password" name="confirmPassword" aria-describedby="${confirmId}-error" placeholder="Confirme la contraseña" autocomplete="new-password"
                        class="input" />
-                <span data-mismatch class="label-small field__error" hidden>Las contraseñas no coinciden.</span>
+                <span id="${confirmId}-error" data-mismatch class="label-small field__error" hidden></span>
               </div>
               ${ui.ddField({ label: 'Rol', id: 'ddRole' })}
               ${editing ? ui.ddField({ label: 'Estado', id: 'ddStatus' }) : ''}
@@ -60,7 +58,9 @@
       const valid = () => {
         const f = ui.formValues(form);
         const mismatch = !!(f.password || f.confirmPassword) && f.confirmPassword !== '' && f.password !== f.confirmPassword;
-        form.querySelector('[data-mismatch]').hidden = !mismatch;
+        const error = form.querySelector('[data-mismatch]');
+        error.hidden = !mismatch;
+        error.textContent = mismatch ? 'Las contraseñas no coinciden.' : '';
         const passErr = f.password ? ui.passwordError(f.password) : '';
         const hint = form.querySelector('[data-pass-hint]');
         hint.textContent = passErr || ui.PASSWORD_HINT;

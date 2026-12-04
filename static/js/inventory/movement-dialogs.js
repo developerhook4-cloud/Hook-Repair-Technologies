@@ -6,6 +6,9 @@
 
   Hook.movementDialogs = function ({ endpoint, types, typePill, load }) {
     function openCreate() {
+      const quantityId = ui.id('movement-quantity');
+      const reasonId = ui.id('movement-reason');
+      const serialPrefix = ui.id('movement-serial');
       const cur = { productId: null, type: null, serials: [], picked: new Set() };
       let product = null;
       let productRequest = 0;
@@ -17,19 +20,19 @@
               ${ui.ddField({ label: 'Producto', id: 'ddProduct', required: true })}
               ${ui.ddField({ label: 'Tipo de movimiento', id: 'ddType', required: true })}
               <div class="field">
-                <label class="label-normal field__label">Cantidad <span class="req">*</span></label>
-                <input type="number" name="quantity" step="1" value="" placeholder="0"
+                <label for="${quantityId}" class="label-normal field__label">Cantidad <span class="req" aria-hidden="true">*</span></label>
+                <input type="number" id="${quantityId}" name="quantity" step="1" value="" placeholder="0"
                        class="input input--strong" />
                 <span data-hint class="label-small field__hint"></span>
               </div>
               <div class="field field--span" data-serial-box hidden></div>
               <div class="field">
-                <label class="label-normal field__label">Stock</label>
+                <span class="label-normal field__label">Stock</span>
                 <div data-preview class="body-normal stock-preview">—</div>
               </div>
               <div class="field field--span">
-                <label class="label-normal field__label">Motivo (Opcional)</label>
-                <textarea name="reason" rows="2" maxlength="500" placeholder="Ej. Conteo físico, merma, devolución..."
+                <label for="${reasonId}" class="label-normal field__label">Motivo (Opcional)</label>
+                <textarea id="${reasonId}" name="reason" rows="2" maxlength="500" placeholder="Ej. Conteo físico, merma, devolución..."
                           class="textarea"></textarea>
               </div>
             </div>
@@ -59,8 +62,8 @@
             <p class="label-small serial-box__title">${n ? `Ingresa los ${n} IMEI / Series de las piezas que entran:` : 'Escribe la cantidad para capturar los IMEI.'}</p>
             <div class="serial-box__grid serial-box__grid--inputs">
               ${cur.serials.map((s, i) => `<div class="serial-box__unit">
-                <label class="label-small detail-label">Unidad ${i + 1}</label>
-                <input type="text" data-serial="${i}" value="${esc(s)}" maxlength="100" placeholder="IMEI o Serie" class="body-small serial-box__input" />
+                <label for="${serialPrefix}-${i}" class="label-small detail-label">Unidad ${i + 1}</label>
+                <input id="${serialPrefix}-${i}" type="text" data-serial="${i}" value="${esc(s)}" maxlength="100" placeholder="IMEI o Serie" class="body-small serial-box__input" />
               </div>`).join('')}
             </div>
           </div>`;
