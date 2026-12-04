@@ -30,6 +30,7 @@
     }
 
     function showCreate(suppliers) {
+      const linePrefix = ui.id('order-line');
       const order = { supplierId: null, lines: [], status: 'Pending', paymentStatus: 'Unpaid' };
       const today = new Date().toLocaleDateString('en-CA');
       const m = ui.modal(`
@@ -44,7 +45,7 @@
                 <h3 class="label-normal section-label">Datos Generales</h3>
                 <div class="field">
                   <div class="field__label-row">
-                    <label class="label-normal field__label">Proveedor <span class="req">*</span></label>
+                    ${ui.ddLabel('Proveedor', 'ddSupplier', { required: true })}
                     ${Hook.can('Suppliers.Update') ? ui.quickAddBtn('supplier', 'Nuevo') : ''}
                   </div>
                   <div id="ddSupplier"></div>
@@ -108,22 +109,22 @@
           .map(
             (l, i) => `
             <div data-line="${i}" class="po-line">
-              <button type="button" data-remove="${i}" title="Quitar" class="po-line__remove">${ui.icon('xmark')}</button>
+              <button type="button" data-remove="${i}" aria-label="Quitar renglón ${i + 1}" title="Quitar" class="po-line__remove">${ui.icon('xmark')}</button>
               <div class="po-line__cell po-line__cell--product">
-                <label class="label-small detail-label">Producto</label>
-                <div data-dd-line="${i}"></div>
+                ${ui.ddLabel('Producto', `${linePrefix}-${i}-product`, { className: 'label-small detail-label' })}
+                <div id="${linePrefix}-${i}-product" data-dd-line="${i}"></div>
               </div>
               <div class="po-line__cell po-line__cell--qty">
-                <label class="label-small detail-label">Cantidad</label>
-                <input type="number" min="1" step="1" data-qty="${i}" value="${l.quantity}" class="input input--tight" />
+                <label for="${linePrefix}-${i}-quantity" class="label-small detail-label">Cantidad</label>
+                <input id="${linePrefix}-${i}-quantity" type="number" min="1" step="1" data-qty="${i}" value="${l.quantity}" class="input input--tight" />
               </div>
               <div class="po-line__cell po-line__cell--cost">
-                <label class="label-small detail-label">Costo Un. ($)</label>
-                <input type="text" readonly value="${ui.number2(l.product?.price || 0)}" class="input input--tight input--muted" />
+                <label for="${linePrefix}-${i}-cost" class="label-small detail-label">Costo Un. ($)</label>
+                <input id="${linePrefix}-${i}-cost" type="text" readonly value="${ui.number2(l.product?.price || 0)}" class="input input--tight input--muted" />
               </div>
               <div class="po-line__cell po-line__cell--total">
-                <label class="label-small detail-label">Total Línea</label>
-                <input type="text" readonly data-line-total="${i}" value="${ui.money(lineTotal(l))}" class="input input--tight input--muted input--bold" />
+                <label for="${linePrefix}-${i}-total" class="label-small detail-label">Total Línea</label>
+                <input id="${linePrefix}-${i}-total" type="text" readonly data-line-total="${i}" value="${ui.money(lineTotal(l))}" class="input input--tight input--muted input--bold" />
               </div>
             </div>`
           )
@@ -358,6 +359,7 @@
 
     // ── Recepción con IMEI: un campo por cada pieza pendiente de los serializados ──
     function openReceiveSerials(order, serialLines, detailModal) {
+      const serialPrefix = ui.id('receipt-serial');
       const entered = {}; // lineId -> [imei, ...]
       serialLines.forEach((l) => (entered[l.id] = Array(l.pendingQuantity).fill('')));
       const m = ui.modal(`
@@ -374,8 +376,8 @@
                       ${entered[l.id]
                         .map(
                           (_, i) => `<div class="serial-box__unit">
-                            <label class="label-small detail-label">Unidad ${i + 1}</label>
-                            <input type="text" data-line="${esc(l.id)}" data-i="${i}" maxlength="100" placeholder="IMEI o Serie" class="body-small serial-box__input" />
+                            <label for="${serialPrefix}-${esc(l.id)}-${i}" class="label-small detail-label">Unidad ${i + 1}</label>
+                            <input id="${serialPrefix}-${esc(l.id)}-${i}" type="text" data-line="${esc(l.id)}" data-i="${i}" maxlength="100" placeholder="IMEI o Serie" class="body-small serial-box__input" />
                           </div>`
                         )
                         .join('')}

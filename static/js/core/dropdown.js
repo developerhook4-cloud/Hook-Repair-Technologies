@@ -38,25 +38,40 @@
     let nextPage = 0;
     let loading = false;
     let loadFailed = false;
+    let activeIndex = -1;
+    const buttonId = container.id ? `${container.id}-trigger` : ui.id('select-trigger');
+    const listId = ui.id('listbox');
+    const valueId = ui.id('select-value');
     container.classList.add('dd');
     container.setAttribute('data-dd', '');
     container.innerHTML = `
-      <button type="button" class="dd__button dd__button--${['filled', 'solid'].includes(o.variant) ? o.variant : 'outline'}" aria-haspopup="listbox" aria-expanded="false">
-        <span class="dd__label" data-label></span>
+      <button type="button" id="${esc(buttonId)}" class="dd__button dd__button--${['filled', 'solid'].includes(o.variant) ? o.variant : 'outline'}" aria-haspopup="listbox" aria-expanded="false" aria-controls="${listId}">
+        <span id="${valueId}" class="dd__label" data-label></span>
         ${ui.icon('chevron-down', 'dd__chevron')}
       </button>
       <div class="dd__panel${o.up ? ' dd__panel--up' : ''}" hidden>
         ${o.loadOptions ? '<input type="search" class="input input--tight dd__search" placeholder="Buscar…" aria-label="Buscar opciones" />' : ''}
-        <ul class="dd__list" role="listbox"></ul>
+        <ul id="${listId}" class="dd__list" role="listbox" tabindex="-1"></ul>
+        <p class="dd__empty" role="status" hidden></p>
         ${o.loadOptions ? '<button type="button" class="dd__option dd__more" data-more hidden>Ver más resultados</button>' : ''}
       </div>`;
     const btn = container.querySelector('button');
     const label = container.querySelector('[data-label]');
     const panel = container.querySelector('div');
     const list = container.querySelector('ul');
+    const message = panel.querySelector('[role=status]');
     const chevron = btn.querySelector('i');
     const search = panel.querySelector('input');
     const more = panel.querySelector('[data-more]');
+    const fieldLabel = btn.labels[0];
+    if (fieldLabel) {
+      fieldLabel.id ||= ui.id('select-label');
+      btn.setAttribute('aria-labelledby', `${fieldLabel.id} ${valueId}`);
+      list.setAttribute('aria-labelledby', fieldLabel.id);
+    } else {
+      list.setAttribute('aria-label', o.label || o.placeholder);
+      if (o.label) btn.setAttribute('aria-label', o.label);
+    }
 
     const api = {
       get value() {
@@ -74,6 +89,7 @@
       },
       setDisabled(d) {
         btn.disabled = !!d;
+        if (btn.disabled && !panel.hidden) container._close();
       },
       setPlaceholder(p) {
         o.placeholder = p;
@@ -89,26 +105,40 @@
       const c = current();
       label.textContent = c ? c.label : o.placeholder;
       label.classList.toggle('is-placeholder', !c);
-      let html = '';
-      if (o.none !== null) {
-        html += `<li data-v="" class="dd__option dd__option--none">${esc(o.none)}</li>`;
-      }
-      html += o.items
-        .map((i) => {
-          const sel = String(i.value) === String(o.value);
-          return `<li data-v="${esc(i.value)}" role="option" aria-selected="${sel}" class="dd__option${sel ? ' is-selected' : ''}">${esc(i.label)}</li>`;
-        })
-        .join('');
-      if (!o.items.length && o.none === null) {
-        const message = loading ? 'Buscando…' : loadFailed ? 'No se pudieron cargar las opciones.' : 'Sin opciones';
-        html = `<li class="dd__empty" aria-live="polite">${message}</li>`;
-      }
-      list.innerHTML = html;
+      if (!fieldLabel && o.label) btn.setAttribute('aria-label', `${o.label}, ${label.textContent}`);
+      const items = o.none === null ? o.items : [{ value: null, label: o.none }, ...o.items];
+      list.innerHTML = items.map((item, index) => {
+        const selected = String(item.value) === String(o.value);
+        const classes = `dd__option${item.value === null ? ' dd__option--none' : ''}${selected ? ' is-selected' : ''}`;
+        return `<li id="${listId}-${index}" data-v="${esc(item.value)}" role="option" aria-selected="${selected}" class="${classes}">${esc(item.label)}</li>`;
+      }).join('');
+      list.hidden = items.length === 0;
+      message.hidden = items.length !== 0;
+      message.textContent = message.hidden ? '' : loading ? 'Buscando…' : loadFailed ? 'No se pudieron cargar las opciones.' : 'Sin opciones';
+      highlight(activeIndex);
       if (more) {
         more.hidden = !nextPage;
-        more.disabled = loading;
+        more.setAttribute('aria-disabled', String(loading));
         more.textContent = loadFailed ? 'Reintentar' : 'Ver más resultados';
       }
+    }
+    function highlight(index, scroll = false) {
+      activeIndex = Math.max(-1, Math.min(index, list.children.length - 1));
+      list.querySelector('.is-highlighted')?.classList.remove('is-highlighted');
+      const option = list.children[activeIndex];
+      if (option) {
+        list.setAttribute('aria-activedescendant', option.id);
+        option.classList.add('is-highlighted');
+        if (scroll) option.scrollIntoView({ block: 'nearest' });
+      } else {
+        list.removeAttribute('aria-activedescendant');
+      }
+    }
+    function choose(option) {
+      if (!option) return;
+      const value = option.dataset.v === '' ? null : option.dataset.v;
+      container._close(true);
+      api.setValue(value, false);
     }
     async function loadOptions(page) {
       const id = ++request;
@@ -129,7 +159,7 @@
       loading = false;
       paint();
     }
-    function open() {
+    function open(fromEnd = false) {
       closeAllDropdowns(container);
       panel.hidden = false;
       container.setAttribute('data-dd-open', '');
@@ -140,23 +170,63 @@
         nextPage = 0;
         loadOptions(1);
         search.focus();
+      } else if (list.children.length) {
+        const selected = Array.from(list.children).findIndex((option) => option.getAttribute('aria-selected') === 'true');
+        highlight(selected >= 0 ? selected : fromEnd ? list.children.length - 1 : 0, true);
+        list.focus({ preventScroll: true });
       }
     }
-    container._close = function () {
+    container._close = function (returnFocus = false) {
+      if (panel.hidden) return;
       panel.hidden = true;
       container.removeAttribute('data-dd-open');
       btn.setAttribute('aria-expanded', 'false');
       chevron.classList.remove('is-open');
+      highlight(-1);
       request++;
       clearTimeout(searchTimer);
+      if (returnFocus) btn.focus();
     };
     btn.addEventListener('click', () => (panel.hidden ? open() : container._close()));
+    list.addEventListener('mousedown', (e) => {
+      if (e.target.closest('li[data-v]')) e.preventDefault();
+    });
     list.addEventListener('click', (e) => {
-      const li = e.target.closest('li[data-v]');
-      if (!li) return;
-      const v = li.dataset.v === '' ? null : li.dataset.v;
-      container._close();
-      api.setValue(v, false);
+      choose(e.target.closest('li[data-v]'));
+    });
+    container.addEventListener('focusout', (e) => {
+      if (!container.contains(e.relatedTarget)) container._close();
+    });
+    container.addEventListener('keydown', (e) => {
+      const arrow = e.key === 'ArrowDown' || e.key === 'ArrowUp';
+      if (panel.hidden) {
+        if (arrow && e.target === btn) {
+          e.preventDefault();
+          open(e.key === 'ArrowUp');
+        }
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        container._close(true);
+      } else if (e.target === search && e.key === 'Enter') {
+        e.preventDefault();
+      } else if (e.target === list && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+        choose(list.children[activeIndex]);
+      } else if (arrow || (e.target === list && ['Home', 'End'].includes(e.key))) {
+        e.preventDefault();
+        if (!list.children.length) return;
+        const last = list.children.length - 1;
+        let next = activeIndex;
+        if (e.key === 'Home') next = 0;
+        else if (e.key === 'End') next = last;
+        else if (e.target !== list || activeIndex < 0) next = e.key === 'ArrowDown' ? 0 : last;
+        else next = Math.max(0, Math.min(last, activeIndex + (e.key === 'ArrowDown' ? 1 : -1)));
+        highlight(next, true);
+        list.focus({ preventScroll: true });
+      }
     });
     if (search) {
       search.addEventListener('input', () => {
@@ -168,10 +238,9 @@
         paint();
         searchTimer = setTimeout(() => loadOptions(1), 250);
       });
-      search.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') e.preventDefault();
+      more.addEventListener('click', () => {
+        if (!loading) loadOptions(nextPage);
       });
-      more.addEventListener('click', () => loadOptions(nextPage));
     }
 
     paint();

@@ -15,12 +15,12 @@
       return iconsCache;
     }
 
-    function iconPicker(container, initial, onPick) {
+    function iconPicker(container, inputId, initial, onPick) {
       const parts = (initial || '').split('fa-');
       container.innerHTML = `
         <div class="icon-picker" data-dd>
           <div class="icon-picker__row">
-            <input type="text" autocomplete="off" placeholder="Buscar ícono (ej. user, home, trash)..." value="${esc(parts.length > 1 ? parts[1] : '')}"
+            <input id="${inputId}" type="text" autocomplete="off" placeholder="Buscar ícono (ej. user, home, trash)..." value="${esc(parts.length > 1 ? parts[1] : '')}"
                    class="form-field__input" />
             <span data-preview class="icon-picker__preview">${initial ? `<i class="${esc(initial)}"></i>` : ''}</span>
           </div>
@@ -30,9 +30,17 @@
       const grid = container.querySelector('[data-grid]');
       const preview = container.querySelector('[data-preview]');
       const wrap = container.firstElementChild;
+      let search = 0;
+      wrap._close = () => {
+        search++;
+        grid.hidden = true;
+        wrap.removeAttribute('data-dd-open');
+      };
 
       async function show(term) {
+        const request = ++search;
         const icons = await loadIcons();
+        if (request !== search || !container.isConnected) return;
         const t = term.trim().toLowerCase();
         const found = (t ? icons.filter((i) => i.name.includes(t) || i.terms.some((s) => String(s).includes(t))) : icons).slice(0, 40);
         grid.innerHTML = found
@@ -45,24 +53,38 @@
           )
           .join('');
         grid.hidden = found.length === 0;
-        if (!grid.hidden) {
-          wrap.setAttribute('data-dd-open', '');
-          wrap._close = () => {
-            grid.hidden = true;
-            wrap.removeAttribute('data-dd-open');
-          };
-        }
+        wrap.toggleAttribute('data-dd-open', !grid.hidden);
       }
+      wrap.addEventListener('focusout', (e) => {
+        if (!wrap.contains(e.relatedTarget)) wrap._close();
+      });
       input.addEventListener('input', () => show(input.value));
       input.addEventListener('click', () => show(input.value));
+      wrap.addEventListener('keydown', async (e) => {
+        if (e.key === 'Escape' && !grid.hidden) {
+          e.preventDefault();
+          wrap._close();
+          input.focus();
+        } else if (e.target === input && e.key === 'ArrowDown') {
+          e.preventDefault();
+          if (grid.hidden) await show(input.value);
+          if (!grid.hidden) grid.querySelector('button')?.focus();
+        } else if (grid.contains(e.target) && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+          e.preventDefault();
+          const buttons = Array.from(grid.querySelectorAll('button'));
+          const index = buttons.indexOf(e.target);
+          const step = e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 1;
+          buttons[index + step]?.focus();
+        }
+      });
       grid.addEventListener('click', (e) => {
         const b = e.target.closest('[data-icon]');
         if (!b) return;
         const cls = b.dataset.icon;
         input.value = cls.split('fa-')[1];
         preview.innerHTML = `<i class="${esc(cls)}"></i>`;
-        grid.hidden = true;
-        wrap.removeAttribute('data-dd-open');
+        wrap._close();
+        input.focus();
         onPick(cls);
       });
     }
@@ -70,18 +92,20 @@
     // ── Modal crear / editar ───────────────────────────────────────────
     function openModal(category) {
       const editing = !!category;
+      const nameId = ui.id('category-name');
+      const iconId = ui.id('category-icon');
       let icon = editing ? category.icon : '';
       const m = ui.modal(`
         <div class="modal-card modal-card--2xl catalog-modal catalog-modal--visible">
           <div class="catalog-modal__body catalog-modal__body--roomy">
             ${ui.modalHeader(editing ? 'Editar categoría' : 'Agregar nueva categoría')}
             <div class="catalog-modal__field">
-              <label class="label-normal field__label">Nombre de la categoría <span class="req">*</span></label>
-              <input type="text" name="name" value="${esc(editing ? category.name : '')}" placeholder="Introduzca el nombre de la categoría" maxlength="150"
+              <label for="${nameId}" class="label-normal field__label">Nombre de la categoría <span class="req" aria-hidden="true">*</span></label>
+              <input id="${nameId}" type="text" name="name" aria-required="true" value="${esc(editing ? category.name : '')}" placeholder="Introduzca el nombre de la categoría" maxlength="150"
                      class="input catalog-modal__input" />
             </div>
             <div class="catalog-modal__field">
-              <label class="label-normal field__label">Ícono para la categoría</label>
+              <label for="${iconId}" class="label-normal field__label">Ícono para la categoría</label>
               <div data-icon-picker></div>
             </div>
           </div>
@@ -95,7 +119,7 @@
       const sync = () => (save.disabled = !name.value.trim());
       name.addEventListener('input', sync);
       sync();
-      iconPicker(m.el.querySelector('[data-icon-picker]'), icon, (cls) => (icon = cls));
+      iconPicker(m.el.querySelector('[data-icon-picker]'), iconId, icon, (cls) => (icon = cls));
 
       save.addEventListener('click', () =>
         ui.busy(save, async () => {

@@ -11,6 +11,10 @@
 
     // ── Crear / editar ──────────────────────────────────────────────────
     function openModal(product, { categories, brands, models, suppliers }, load) {
+      const nameId = ui.id('product-name');
+      const upcId = ui.id('product-upc');
+      const compatibleId = ui.id('product-compatible');
+      const serialPrefix = ui.id('product-serial');
       const editing = !!product;
       const p = product || {};
       const cur = {
@@ -21,16 +25,19 @@
         condition: p.condition || null,
         compatible: new Set((p.modelIds || []).filter((id) => id !== p.modelId)),
       };
-      const num = (label, name, value, extra = '') => `
+      const num = (label, name, value, extra = '') => {
+        const id = ui.id('product-number');
+        return `
         <div class="field">
-          <label class="label-normal field__label">${esc(label)}</label>
-          <input type="number" name="${name}" value="${esc(value)}" step="any" min="0" ${extra}
+          <label for="${id}" class="label-normal field__label">${esc(label)}</label>
+          <input id="${id}" type="number" name="${name}" value="${esc(value)}" step="any" min="0" ${extra}
                  class="input input--compact" />
         </div>`;
+      };
       const ddf = (label, id, required, quick) => `
         <div class="field">
           <div class="field__label-row">
-            <label class="label-normal field__label">${esc(label)}${required ? ' <span class="req">*</span>' : ''}</label>
+            ${ui.ddLabel(label, id, { required })}
             ${quick ? ui.quickAddBtn(quick[0], quick[1]) : ''}
           </div>
           <div id="${id}"></div>
@@ -49,21 +56,21 @@
               <div class="product-form__col">
                 <h3 class="label-normal section-label">Información General</h3>
                 <div class="field">
-                  <label class="label-normal field__label">Nombre del producto <span class="req">*</span></label>
-                  <input type="text" name="name" maxlength="250" value="${esc(p.name || '')}" placeholder="Ej. Pantalla OLED iPhone 13"
+                  <label for="${nameId}" class="label-normal field__label">Nombre del producto <span class="req" aria-hidden="true">*</span></label>
+                  <input type="text" id="${nameId}" name="name" maxlength="250" value="${esc(p.name || '')}" placeholder="Ej. Pantalla OLED iPhone 13"
                          class="input" />
                 </div>
                 <div class="form-grid form-grid--2-always">${ddf('Categoría', 'ddCat', true, canCatalogs && ['category', 'Nueva'])}${ddf('Marca', 'ddBrand', true, canCatalogs && ['brand', 'Nueva'])}</div>
                 <div class="form-grid form-grid--2-always">${ddf('Dispositivo asociado', 'ddModel', false, canCatalogs && ['model', 'Nuevo'])}${ddf('Condición', 'ddCond')}</div>
                 <div class="field">
-                  <label class="label-normal field__label">Modelos compatibles</label>
-                  <div data-compatible class="chip-box"></div>
+                  <span id="${compatibleId}" class="label-normal field__label">Modelos compatibles</span>
+                  <div data-compatible class="chip-box" role="group" aria-labelledby="${compatibleId}"></div>
                 </div>
                 <div class="form-grid form-grid--2-always">
                   ${ddf('Proveedor', 'ddSupplier', false, canSuppliers && ['supplier', 'Nuevo'])}
                   <div class="field">
-                    <label class="label-normal field__label">UPC</label>
-                    <input type="text" value="${esc(p.upc || '')}" placeholder="Se genera al guardar" readonly
+                    <label for="${upcId}" class="label-normal field__label">UPC</label>
+                    <input id="${upcId}" type="text" value="${esc(p.upc || '')}" placeholder="Se genera al guardar" readonly
                            class="input" />
                   </div>
                 </div>
@@ -121,15 +128,17 @@
 
       const brandModels = () => models.filter((x) => !cur.brandId || x.brandId === cur.brandId);
       function paintCompatible() {
+        const focused = compatBox.contains(document.activeElement) ? document.activeElement.dataset.model : null;
         const list = brandModels().filter((x) => x.id !== cur.modelId);
         compatBox.innerHTML = list.length
           ? list
               .map((x) => {
                 const on = cur.compatible.has(x.id);
-                return `<button type="button" data-model="${x.id}" class="label-small chip${on ? ' is-on' : ''}">${esc(x.name)}</button>`;
+                return `<button type="button" data-model="${x.id}" aria-pressed="${on}" class="label-small chip${on ? ' is-on' : ''}">${esc(x.name)}</button>`;
               })
               .join('')
           : `<span class="body-normal chip-box__empty">${cur.brandId ? 'Esta marca no tiene más modelos.' : 'Selecciona una marca para ver sus modelos.'}</span>`;
+        if (focused) Array.from(compatBox.querySelectorAll('[data-model]')).find((button) => button.dataset.model === focused)?.focus({ preventScroll: true });
       }
       compatBox.addEventListener('click', (e) => {
         const b = e.target.closest('[data-model]');
@@ -254,8 +263,8 @@
             ${serials
               .map(
                 (s, i) => `<div class="serial-box__unit">
-                  <label class="label-small detail-label">Unidad ${i + 1}</label>
-                  <input type="text" data-serial="${i}" value="${esc(s)}" placeholder="IMEI o Serie" class="body-small serial-box__input" />
+                  <label for="${serialPrefix}-${i}" class="label-small detail-label">Unidad ${i + 1}</label>
+                  <input id="${serialPrefix}-${i}" type="text" data-serial="${i}" value="${esc(s)}" placeholder="IMEI o Serie" class="body-small serial-box__input" />
                 </div>`
               )
               .join('')}

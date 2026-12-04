@@ -53,6 +53,7 @@
       document.querySelectorAll('[data-tab]').forEach((t) => {
         const on = t.dataset.tab === activeTab;
         t.classList.toggle('is-active', on);
+        t.setAttribute('aria-pressed', String(on));
       });
       document.getElementById('tabRoles').hidden = activeTab !== 'roles';
       document.getElementById('tabPerms').hidden = activeTab !== 'permisos';
@@ -65,18 +66,17 @@
         if (activeTab === 'permisos' && !rolesRequest) loadRoleChoices();
       };
       t.addEventListener('click', go);
-      t.addEventListener('keydown', (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), go()));
     });
 
     // ── Permisos del rol seleccionado ───────────────────────────────────
     function permRow(item, i, disabled = false) {
       const box = (key, label) => `
         <label class="check perm-row__check${disabled ? ' is-disabled' : ''}">
-          <input type="checkbox" data-i="${i}" data-k="${key}" ${item[key] ? 'checked' : ''} ${disabled ? 'disabled' : ''} /> ${label}
+          <input type="checkbox" data-i="${i}" data-k="${key}" aria-label="${label} ${esc(item.label)}" ${item[key] ? 'checked' : ''} ${disabled ? 'disabled' : ''} /> ${label}
         </label>`;
       return `
         <div class="perm-row">
-          <h4 class="label-normal perm-row__name">${esc(item.label)}</h4>
+          <span class="label-normal perm-row__name">${esc(item.label)}</span>
           <div class="body-normal perm-row__checks">
             ${box('view', 'Ver')}${box('update', 'Editar')}${box('delete', 'Eliminar')}
           </div>
@@ -193,19 +193,21 @@
         return;
       }
       const rows = toRows([]);
+      const nameId = ui.id('role-name');
+      const permissionsId = ui.id('role-permissions');
       const m = ui.modal(`
         <div class="modal-card modal-card--2xl role-modal">
           <div class="role-modal__head">
             ${ui.modalHeader('Agregar nuevo rol')}
             <div class="role-modal__name">
-              <label class="label-normal field__label">Nombre del rol <span class="req">*</span></label>
-              <input type="text" name="name" maxlength="100" placeholder="Introduzca el nombre del rol"
+              <label for="${nameId}" class="label-normal field__label">Nombre del rol <span class="req" aria-hidden="true">*</span></label>
+              <input id="${nameId}" type="text" name="name" aria-required="true" maxlength="100" placeholder="Introduzca el nombre del rol"
                      class="input role-modal__input" />
             </div>
-            <div class="role-modal__perms-label"><label class="label-normal field__label">Permisos para el nuevo rol <span class="req">*</span></label>
+            <div class="role-modal__perms-label"><span id="${permissionsId}" class="label-normal field__label">Permisos para el nuevo rol <span class="req" aria-hidden="true">*</span></span>
               <small data-perm-hint class="label-small field__error" hidden>Selecciona al menos un permiso.</small></div>
           </div>
-          <div class="role-modal__perms" data-perms></div>
+          <div class="role-modal__perms" data-perms role="group" aria-labelledby="${permissionsId}" tabindex="0"></div>
           <div class="modal-footer">
             <button type="button" data-close class="btn btn--soft">Cancelar</button>
             <button type="button" data-save disabled class="btn btn--primary">Crear rol</button>
@@ -257,12 +259,13 @@
     // actuales. Un rol protegido o el propio no se edita.
     function openRename(role) {
       if (!canEditRole(role)) return;
+      const nameId = ui.id('role-name');
       const m = ui.modal(`
         <div class="modal-card modal-card--md">
           ${ui.modalHeader('Renombrar rol')}
           <div class="role-modal__name">
-            <label class="label-normal field__label">Nombre del rol <span class="req">*</span></label>
-            <input type="text" name="name" maxlength="100" value="${esc(role.name)}" class="input role-modal__input" />
+            <label for="${nameId}" class="label-normal field__label">Nombre del rol <span class="req" aria-hidden="true">*</span></label>
+            <input id="${nameId}" type="text" name="name" aria-required="true" maxlength="100" value="${esc(role.name)}" class="input role-modal__input" />
           </div>
           <div class="modal-footer">
             <button type="button" data-close class="btn btn--soft">Cancelar</button>

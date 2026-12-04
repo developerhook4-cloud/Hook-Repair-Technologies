@@ -29,7 +29,7 @@
     rowHtml: (b) => `
       <div class="card-row">
         <div class="card-row__text">
-          <h4 class="label-normal card-row__title">${esc(b.name)}</h4>
+          <h2 class="label-normal card-row__title">${esc(b.name)}</h2>
           ${ui.statusPill(b.active)}
         </div>
         ${ui.cardButtons({ canEdit, canDelete, active: b.active })}
@@ -42,13 +42,14 @@
 
   function openModal(brand) {
     const editing = !!brand;
+    const nameId = ui.id('brand-name');
     const m = ui.modal(`
       <div class="modal-card modal-card--2xl catalog-modal">
         <div class="catalog-modal__body">
           ${ui.modalHeader(editing ? 'Editar marca' : 'Agregar nueva marca')}
           <div class="catalog-modal__field">
-            <label class="label-normal field__label">Nombre de la marca <span class="req">*</span></label>
-            <input type="text" name="name" value="${esc(editing ? brand.name : '')}" placeholder="Introduzca el nombre de la marca" maxlength="150"
+            <label for="${nameId}" class="label-normal field__label">Nombre de la marca <span class="req" aria-hidden="true">*</span></label>
+            <input id="${nameId}" type="text" name="name" aria-required="true" value="${esc(editing ? brand.name : '')}" placeholder="Introduzca el nombre de la marca" maxlength="150"
                    class="input catalog-modal__input" />
           </div>
         </div>

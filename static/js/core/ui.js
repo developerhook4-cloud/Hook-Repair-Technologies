@@ -4,6 +4,8 @@
 
   const Hook = (window.Hook = window.Hook || {});
   const ui = (Hook.ui = {});
+  let lastId = 0;
+  ui.id = (prefix) => `hook-${prefix}-${++lastId}`;
 
   // ── Utilidades ─────────────────────────────────────────────────────
 

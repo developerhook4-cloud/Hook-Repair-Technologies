@@ -12,6 +12,8 @@
    *  goTo:   mostrar "Ir a pág."
    */
   ui.pagination = function (container, { page, total, onChange, layout = 'end', goTo = true }) {
+    const focused = container.contains(document.activeElement) ? document.activeElement : null;
+    const goToId = goTo ? ui.id('page-number') : '';
     const visible = [...new Set([1, page - 2, page - 1, page, page + 1, page + 2, total])]
       .filter((p) => p >= 1 && p <= total);
     const pages = visible
@@ -29,8 +31,8 @@
       </div>`;
     const goto = goTo
       ? `<div class="pager__goto">
-           <span>Ir a pág.</span>
-           <input type="number" min="1" max="${total}" value="${page}" data-goto class="no-spin pager__goto-input" />
+           <label for="${goToId}">Ir a pág.</label>
+           <input id="${goToId}" type="number" min="1" max="${total}" value="${page}" data-goto class="no-spin pager__goto-input" />
          </div>`
       : '';
     container.className = `body-normal pager pager--${layout === 'center' ? 'center' : 'end'}`;
@@ -42,6 +44,10 @@
       if (p >= 1 && p <= total) onChange(p);
     };
     const input = container.querySelector('[data-goto]');
+    if (focused) {
+      const target = focused.hasAttribute('data-goto') ? input : container.querySelector('[aria-current="page"]');
+      target?.focus({ preventScroll: true });
+    }
     if (input) {
       input.onchange = () => {
         const p = Number(input.value);
@@ -69,22 +75,25 @@
     container.className = 'data-table';
 
     function headerCell(c, i) {
-      const sorted = o.state && o.state.sortKey === c.sort;
+      const sorted = c.sort && o.state?.sortKey === c.sort;
       const arrow = c.sort
         ? sorted
           ? ui.icon(o.state.sortDir === 'asc' ? 'arrow-up' : 'arrow-down', 'data-table__sort-icon is-active')
           : ui.icon('arrow-up', 'data-table__sort-icon')
         : '';
+      const sort = sorted ? ` aria-sort="${o.state.sortDir === 'asc' ? 'ascending' : 'descending'}"` : '';
+      const title = c.sort
+        ? `<button type="button" class="data-table__head is-sortable" data-sort="${esc(c.sort)}">${esc(c.label)} ${arrow}</button>`
+        : `<div class="data-table__head">${esc(c.label)}</div>`;
       return `
-        <th class="data-table__th" style="width:${widths[i]}px;min-width:${widths[i]}px">
-          <div class="data-table__head${c.sort ? ' is-sortable' : ''}" ${c.sort ? `data-sort="${c.sort}"` : ''}>
-            ${esc(c.label)} ${arrow}
-          </div>
+        <th scope="col" class="data-table__th" style="width:${widths[i]}px;min-width:${widths[i]}px"${sort}>
+          ${title}
           <div class="data-table__resize" data-resize="${i}"></div>
         </th>`;
     }
 
     function render(rows) {
+      const focused = container.contains(document.activeElement) ? document.activeElement.dataset.sort : null;
       lastRows = rows;
       const total = widths.reduce((a, b) => a + b, 0) + (o.actions ? 120 : 0);
       const head = o.columns.map(headerCell).join('') + (o.actions ? `<th class="data-table__th data-table__th--actions">${esc(o.actionsLabel)}</th>` : '');
@@ -110,6 +119,9 @@
           <thead class="label-normal data-table__thead"><tr>${head}</tr></thead>
           <tbody class="body-normal data-table__tbody">${body}</tbody>
         </table>`;
+      if (focused) {
+        Array.from(container.querySelectorAll('button[data-sort]')).find((button) => button.dataset.sort === focused)?.focus({ preventScroll: true });
+      }
     }
 
     // Ordenar
@@ -214,7 +226,7 @@
 
   /** Botones de acción de tabla (lápiz / basura / …). */
   ui.actionBtn = (action, iconName, title) =>
-    `<button type="button" data-action="${action}" title="${esc(title)}" class="action-btn">${ui.icon(iconName)}</button>`;
+    `<button type="button" data-action="${action}" aria-label="${esc(title)}" title="${esc(title)}" class="action-btn">${ui.icon(iconName)}</button>`;
 
   ui.pill = (label, variant, { bold = false } = {}) =>
     `<span class="label-small pill${bold ? ' pill--bold' : ''}${variant ? ' ' + esc(variant) : ''}">${esc(label)}</span>`;
