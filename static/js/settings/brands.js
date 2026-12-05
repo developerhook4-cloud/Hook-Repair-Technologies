@@ -8,15 +8,24 @@
   const canEdit = Hook.can('Catalogs.Update');
   const canDelete = Hook.can('Catalogs.Delete');
 
-  const state = ui.listState({
+  const { load } = ui.crudPage({
     endpoint,
-    perPage: 5,
-    error: 'No se pudieron cargar las marcas.',
-    render,
-  });
-
-  const list = ui.cardList(document.getElementById('list'), {
-    emptyText: 'No se encontraron marcas.',
+    container: document.getElementById('list'),
+    labels: {
+      loadError: 'No se pudieron cargar las marcas.',
+      empty: 'No se encontraron marcas.',
+      deleteTitle: 'Eliminar marca',
+      deleteQuestion: '¿Está seguro de que desea eliminar la marca',
+      deleted: 'Marca eliminada.',
+      deletePreviewError: 'No se pudo consultar cuántos modelos se eliminarán.',
+    },
+    deletion: {
+      async prepare(path) {
+        const { modelCount } = await Hook.get(path + '/delete-impact');
+        const detail = modelCount === 1 ? 'Se eliminará 1 modelo asociado.' : 'Se eliminarán ' + modelCount + ' modelos asociados.';
+        return { path: path + '?modelCount=' + modelCount, detail };
+      },
+    },
     rowHtml: (b) => `
       <div class="card-row">
         <div class="card-row__text">
@@ -27,17 +36,9 @@
       </div>`,
     onAction(action, b, button) {
       if (action === 'edit') openModal(b);
-      if (action === 'delete') openDelete(b, button);
       if (action === 'status') ui.toggleCatalogStatus(endpoint, b, button, load);
     },
   });
-
-  function render() {
-    list.render(state.pageRows);
-    ui.pagination(document.getElementById('pager'), { page: state.page, total: state.totalPages, onChange: (p) => state.goTo(p) });
-  }
-
-  const load = () => state.refresh();
 
   function openModal(brand) {
     const editing = !!brand;
@@ -78,32 +79,8 @@
     );
   }
 
-  function openDelete(brand, button) {
-    return ui.busy(button, async () => {
-      const path = `${endpoint}/${brand.id}`;
-      try {
-        const { modelCount } = await Hook.get(`${path}/delete-impact`);
-        const detail = modelCount === 1 ? 'Se eliminará 1 modelo asociado.' : `Se eliminarán ${modelCount} modelos asociados.`;
-        ui.confirmDelete({
-          title: 'Eliminar marca',
-          message: '¿Está seguro de que desea eliminar la marca',
-          name: brand.name,
-          detail,
-          onConfirm: async () => {
-            await Hook.del(`${path}?modelCount=${modelCount}`);
-            await load();
-            ui.toast('Marca eliminada.');
-          },
-        });
-      } catch (err) {
-        ui.error(err, 'No se pudo consultar cuántos modelos se eliminarán.');
-      }
-    });
-  }
-
   const addBtn = document.getElementById('addBtn');
   if (addBtn) addBtn.hidden = !canEdit;
   if (addBtn && canEdit) addBtn.addEventListener('click', () => openModal(null));
-  ui.bindSearch(document.getElementById('search'), state);
   load();
 })();

@@ -47,7 +47,6 @@ const serviceFrom = `repair_services s
 	LEFT JOIN categories c ON c.id = s.category_id AND c.deleted_at IS NULL
 	LEFT JOIN brands b ON b.id = s.brand_id AND b.deleted_at IS NULL
 	LEFT JOIN device_models m ON m.id = s.model_id AND m.deleted_at IS NULL`
-const serviceSelect = "SELECT " + serviceColumns + " FROM " + serviceFrom
 
 func scanService(sc interface{ Scan(...any) error }) (*Service, error) {
 	var s Service
@@ -60,25 +59,23 @@ func scanService(sc interface{ Scan(...any) error }) (*Service, error) {
 	return &s, nil
 }
 
-func GetServices(orgID string, opts ListOptions) (Page[Service], error) {
-	const device = `COALESCE(NULLIF(TRIM(CONCAT_WS(' ', b.name, m.name)), ''), 'General')`
+const serviceDeviceName = `COALESCE(NULLIF(TRIM(CONCAT_WS(' ', b.name, m.name)), ''), 'General')`
 
-	return readPage(opts, listSource{
-		columns: serviceColumns, from: serviceFrom,
-		where:       "s.organization_id = ? AND s.deleted_at IS NULL",
-		search:      likeColumns("s.name", "c.name", device),
-		sorts:       map[string]string{"id": "s.id", "name": "s.name", "categoryName": "COALESCE(c.name, '')", "deviceName": device, "price": "s.retail_price", "publicPrice": "s.public_price", "distributorPrice": "s.distributor_price"},
-		defaultSort: "name", id: "s.id", active: "s.active",
-	}, scanService, orgID)
+var serviceSource = listSource{
+	columns: serviceColumns, from: serviceFrom,
+	where:       "s.organization_id = ? AND s.deleted_at IS NULL",
+	search:      likeColumns("s.name", "c.name", serviceDeviceName),
+	sorts:       map[string]string{"id": "s.id", "name": "s.name", "categoryName": "COALESCE(c.name, '')", "deviceName": serviceDeviceName, "price": "s.retail_price", "publicPrice": "s.public_price", "distributorPrice": "s.distributor_price"},
+	defaultSort: "name", id: "s.id", active: "s.active",
+}
+
+func GetServices(orgID string, opts ListOptions) (Page[Service], error) {
+	return readPage(opts, serviceSource, scanService, orgID)
 }
 
 // GetService por id.
 func GetService(orgID, id string) (*Service, error) {
-	s, err := scanService(db.DB.QueryRow(serviceSelect+` WHERE s.organization_id = ? AND s.id = ? AND s.deleted_at IS NULL`, orgID, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
-	return s, err
+	return getCatalogRow(serviceSource, scanService, orgID, id)
 }
 
 func (r *SaveServiceRequest) validate(orgID string) error {
@@ -127,6 +124,11 @@ func (r *SaveServiceRequest) validate(orgID string) error {
 	return nil
 }
 
+func (r SaveServiceRequest) args() []any {
+	return []any{r.Name, r.Description, idOrNil(r.CategoryID), idOrNil(r.BrandID), idOrNil(r.ModelID),
+		*r.RetailPrice, *r.PublicPrice, *r.DistributorPrice}
+}
+
 // CreateService crea un servicio.
 func CreateService(orgID string, r SaveServiceRequest) (*Service, error) {
 	if err := r.validate(orgID); err != nil {
@@ -138,8 +140,7 @@ func CreateService(orgID string, r SaveServiceRequest) (*Service, error) {
 	id, err := insert(db.DB, `INSERT INTO repair_services
 		(organization_id, name, description, category_id, brand_id, model_id, retail_price, public_price, distributor_price, active)
 		VALUES (?,?,?,?,?,?,?,?,?,1)`,
-		orgID, r.Name, r.Description, idOrNil(r.CategoryID), idOrNil(r.BrandID), idOrNil(r.ModelID),
-		*r.RetailPrice, *r.PublicPrice, *r.DistributorPrice)
+		append([]any{orgID}, r.args()...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -154,17 +155,13 @@ func UpdateService(orgID, id string, r SaveServiceRequest) (*Service, error) {
 	if err := serviceNameTaken(orgID, r.Name, id); err != nil {
 		return nil, err
 	}
-	res, err := db.DB.Exec(`UPDATE repair_services SET
+	err := updateCatalogRow(db.DB, `UPDATE repair_services SET
 			name=?, description=?, category_id=?, brand_id=?, model_id=?,
 			retail_price=?, public_price=?, distributor_price=?
 		WHERE organization_id=? AND id=? AND deleted_at IS NULL`,
-		r.Name, r.Description, idOrNil(r.CategoryID), idOrNil(r.BrandID), idOrNil(r.ModelID),
-		*r.RetailPrice, *r.PublicPrice, *r.DistributorPrice, orgID, id)
+		append(r.args(), orgID, id)...)
 	if err != nil {
 		return nil, err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return nil, ErrNotFound
 	}
 	return GetService(orgID, id)
 }

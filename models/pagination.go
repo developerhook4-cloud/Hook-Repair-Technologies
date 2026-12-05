@@ -1,6 +1,8 @@
 package models
 
 import (
+	"database/sql"
+	"errors"
 	"strings"
 
 	"hook-repair/db"
@@ -49,7 +51,9 @@ func likeColumns(columns ...string) []string {
 	return columns
 }
 
-func readPage[T any](opts ListOptions, src listSource, scan func(interface{ Scan(...any) error }) (*T, error), args ...any) (Page[T], error) {
+type rowScanner = interface{ Scan(...any) error }
+
+func readPage[T any](opts ListOptions, src listSource, scan func(rowScanner) (*T, error), args ...any) (Page[T], error) {
 	result := Page[T]{Items: []T{}}
 	size := min(MaxPageSize, opts.PageSize)
 	if size <= 0 {
@@ -103,20 +107,39 @@ func readPage[T any](opts ListOptions, src listSource, scan func(interface{ Scan
 	if int64(offset) >= result.Total {
 		return result, nil
 	}
-	rows, err := db.DB.Query("SELECT "+src.columns+" FROM "+src.from+" WHERE "+conditions+
-		" ORDER BY "+order+" LIMIT ? OFFSET ?", append(args, size, offset)...)
+	items, err := listRows("SELECT "+src.columns+" FROM "+src.from+" WHERE "+conditions+
+		" ORDER BY "+order+" LIMIT ? OFFSET ?", scan, append(args, size, offset)...)
+	result.Items = items
+	return result, err
+}
+
+func listRows[T any](query string, scan func(rowScanner) (*T, error), args ...any) ([]T, error) {
+	items := []T{}
+	rows, err := db.DB.Query(query, args...)
 	if err != nil {
-		return result, err
+		return items, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		item, err := scan(rows)
 		if err != nil {
-			return result, err
+			return items, err
 		}
-		result.Items = append(result.Items, *item)
+		items = append(items, *item)
 	}
-	return result, rows.Err()
+	return items, rows.Err()
+}
+
+func getRow[T any](query string, scan func(rowScanner) (*T, error), args ...any) (*T, error) {
+	item, err := scan(db.DB.QueryRow(query, args...))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return item, err
+}
+
+func getCatalogRow[T any](src listSource, scan func(rowScanner) (*T, error), orgID, id string) (*T, error) {
+	return getRow("SELECT "+src.columns+" FROM "+src.from+" WHERE "+src.where+" AND "+src.id+" = ?", scan, orgID, id)
 }
 
 func itemPointers[T any](items []T) []*T {

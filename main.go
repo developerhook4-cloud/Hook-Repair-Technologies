@@ -172,7 +172,28 @@ func setupRouter() *gin.Engine {
 	// Sus respuestas (páginas HTML y API) llevan datos de la sesión: no-store.
 	sessionRoutes := router.Group("/", h.NoStore(), h.LoadUser())
 
-	// ── Páginas ────────────────────────────────────────────────────────
+	registerPages(router, sessionRoutes)
+	api := registerAuthAPI(sessionRoutes, compress)
+	registerOrganizationAPI(api)
+	registerTenantAPI(api)
+
+	router.NoRoute(func(c *gin.Context) {
+		if strings.HasPrefix(c.Request.URL.Path, "/api/") {
+			c.JSON(http.StatusNotFound, gin.H{"title": "Not found", "status": 404, "detail": "La ruta no existe."})
+			return
+		}
+		// Un archivo estático que no existe es un 404, no una redirección al inicio.
+		if strings.HasPrefix(c.Request.URL.Path, "/static/") {
+			c.String(http.StatusNotFound, "404 not found")
+			return
+		}
+		c.Redirect(http.StatusFound, "/")
+	})
+
+	return router
+}
+
+func registerPages(router *gin.Engine, sessionRoutes *gin.RouterGroup) {
 	sessionRoutes.GET("/", h.Home)
 	sessionRoutes.GET("/login", h.LoginPage)
 	// GET /logout no cierra sesión (CSRF): solo redirige. Salir es POST /logout.
@@ -180,52 +201,68 @@ func setupRouter() *gin.Engine {
 	sessionRoutes.POST("/logout", h.LogoutPage)
 
 	pages := sessionRoutes.Group("/", h.RequirePage())
-	{
-		pages.GET("/dashboard", h.Page("dashboard", "Dashboard", "/static/js/dashboard/dashboard.js"))
-		pages.GET("/organizations", h.RequirePagePlatform(), h.RequirePagePermission(models.ViewOrganizations),
-			h.Page("organizations", "Organizaciones", "/static/js/organizations/organizations.js"))
-		pages.GET("/point-of-sale", h.RequirePagePermission(models.ViewPos), h.ComingSoon("Punto de venta", ""))
-		pages.GET("/repairs", h.RequirePagePermission(models.ViewRepairs), h.ComingSoon("Reparaciones", ""))
-		pages.GET("/reports", h.RequirePagePermission(models.ViewReports), h.ComingSoon("Reportes", ""))
+	pages.GET("/dashboard", h.Page("dashboard", "Dashboard", "/static/js/dashboard/dashboard.js"))
+	pages.GET("/organizations", h.RequirePagePlatform(), h.RequirePagePermission(models.ViewOrganizations),
+		h.Page("organizations", "Organizaciones", "/static/js/organizations/organizations.js"))
+	pages.GET("/point-of-sale", h.RequirePagePermission(models.ViewPos), h.ComingSoon("Punto de venta", ""))
+	pages.GET("/repairs", h.RequirePagePermission(models.ViewRepairs), h.ComingSoon("Reparaciones", ""))
+	pages.GET("/reports", h.RequirePagePermission(models.ViewReports), h.ComingSoon("Reportes", ""))
 
-		// Inventario
-		pages.GET("/inventory", h.Redirect("/inventory/products"))
-		inv := pages.Group("/inventory", h.RequirePagePermission(models.ViewInventory))
-		inv.GET("/products", h.InventoryPage("inventory-products", "Productos", "/static/js/inventory/products.js"))
-		inv.GET("/movements", h.InventoryPage("inventory-movements", "Movimientos", "/static/js/inventory/movements.js"))
-		inv.GET("/purchase-orders", h.InventoryPage("inventory-purchase-orders", "Órdenes de compra", "/static/js/inventory/purchase-orders.js"))
-		inv.GET("/grn", h.ComingSoon("GRN", "inventory"))
-		inv.GET("/rma", h.ComingSoon("RMA", "inventory"))
-		inv.GET("/special-orders", h.ComingSoon("Órdenes especiales", "inventory"))
-		inv.GET("/bundles", h.ComingSoon("Bundles", "inventory"))
-		inv.GET("/stock-count", h.ComingSoon("Conteo de inventario", "inventory"))
+	registerInventoryPages(pages)
+	registerSettingsPages(pages)
+}
 
-		// Configuración
-		pages.GET("/settings", h.Redirect("/settings/organization"))
-		st := pages.Group("/settings")
-		st.GET("/profile", h.SettingsPage("settings-profile", "Perfil", "/static/js/settings/profile.js"))
-		st.GET("/organization", h.SettingsPage("settings-organization", "Organización", "/static/js/settings/organization.js"))
-		st.GET("/organization/users", h.RequirePagePermission(models.ViewUsers),
-			h.SettingsPage("settings-users", "Empleados", "/static/js/settings/users.js"))
-		st.GET("/organization/roles", h.RequirePagePermission(models.ViewRoles),
-			h.SettingsPage("settings-roles", "Roles y permisos", "/static/js/settings/roles.js"))
-		st.GET("/crm/clients", h.RequirePagePermission(models.ViewCustomers),
-			h.SettingsPage("settings-clients", "Clientes", "/static/js/settings/clients.js"))
-		st.GET("/crm/suppliers", h.RequirePagePermission(models.ViewSuppliers),
-			h.SettingsPage("settings-suppliers", "Proveedores", "/static/js/settings/suppliers.js"))
-		st.GET("/inventory/categories", h.RequirePagePermission(models.ViewCatalogs),
-			h.SettingsPage("settings-categories", "Categorías", "/static/js/settings/categories.js"))
-		st.GET("/inventory/brands", h.RequirePagePermission(models.ViewCatalogs),
-			h.SettingsPage("settings-brands", "Marcas", "/static/js/settings/brands.js"))
-		st.GET("/inventory/models", h.RequirePagePermission(models.ViewCatalogs),
-			h.SettingsPage("settings-models", "Modelos", "/static/js/settings/models.js"))
-		st.GET("/repairs/services", h.RequirePagePermission(models.ViewServices),
-			h.SettingsPage("settings-services", "Servicios", "/static/js/settings/services.js"))
-		st.GET("/repairs/statuses", h.RequirePagePermission(models.ViewRepairStatus), h.ComingSoon("Estados de reparación", "settings"))
-		st.GET("/registers", h.RequirePagePermission(models.ViewPos), h.ComingSoon("Cajas", "settings"))
-	}
+func registerInventoryPages(pages *gin.RouterGroup) {
+	// Inventario
+	pages.GET("/inventory", h.Redirect("/inventory/products"))
+	inv := pages.Group("/inventory", h.RequirePagePermission(models.ViewInventory))
+	inv.GET("/products", h.InventoryPage("inventory-products", "Productos",
+		"/static/js/inventory/product-form.js", "/static/js/inventory/product-panels.js", "/static/js/inventory/products.js"))
+	inv.GET("/movements", h.InventoryPage("inventory-movements", "Movimientos",
+		"/static/js/inventory/movement-dialogs.js", "/static/js/inventory/movements.js"))
+	inv.GET("/purchase-orders", h.InventoryPage("inventory-purchase-orders", "Órdenes de compra",
+		"/static/js/inventory/purchase-order-dialogs.js", "/static/js/inventory/purchase-orders.js"))
+	inv.GET("/grn", h.ComingSoon("GRN", "inventory"))
+	inv.GET("/rma", h.ComingSoon("RMA", "inventory"))
+	inv.GET("/special-orders", h.ComingSoon("Órdenes especiales", "inventory"))
+	inv.GET("/bundles", h.ComingSoon("Bundles", "inventory"))
+	inv.GET("/stock-count", h.ComingSoon("Conteo de inventario", "inventory"))
+}
 
-	// ── API de autenticación ───────────────────────────────────────────
+func registerSettingsPages(pages *gin.RouterGroup) {
+	// Configuración
+	pages.GET("/settings", h.Redirect("/settings/organization"))
+	st := pages.Group("/settings")
+	st.GET("/profile", h.SettingsPage("settings-profile", "Perfil", "/static/js/settings/profile.js"))
+	st.GET("/organization", h.SettingsPage("settings-organization", "Organización", "/static/js/settings/organization.js"))
+	st.GET("/organization/users", h.RequirePagePermission(models.ViewUsers),
+		h.SettingsPage("settings-users", "Empleados",
+			"/static/js/settings/users-form.js", "/static/js/settings/users.js"))
+	st.GET("/organization/roles", h.RequirePagePermission(models.ViewRoles),
+		h.SettingsPage("settings-roles", "Roles y permisos",
+			"/static/js/settings/role-permissions.js", "/static/js/settings/roles.js"))
+	st.GET("/crm/clients", h.RequirePagePermission(models.ViewCustomers),
+		h.SettingsPage("settings-clients", "Clientes",
+			"/static/js/settings/clients-form.js", "/static/js/settings/clients.js"))
+	st.GET("/crm/suppliers", h.RequirePagePermission(models.ViewSuppliers),
+		h.SettingsPage("settings-suppliers", "Proveedores",
+			"/static/js/settings/suppliers-form.js", "/static/js/settings/suppliers.js"))
+	st.GET("/inventory/categories", h.RequirePagePermission(models.ViewCatalogs),
+		h.SettingsPage("settings-categories", "Categorías",
+			"/static/js/settings/categories-form.js", "/static/js/settings/categories.js"))
+	st.GET("/inventory/brands", h.RequirePagePermission(models.ViewCatalogs),
+		h.SettingsPage("settings-brands", "Marcas", "/static/js/settings/brands.js"))
+	st.GET("/inventory/models", h.RequirePagePermission(models.ViewCatalogs),
+		h.SettingsPage("settings-models", "Modelos",
+			"/static/js/settings/models-form.js", "/static/js/settings/models.js"))
+	st.GET("/repairs/services", h.RequirePagePermission(models.ViewServices),
+		h.SettingsPage("settings-services", "Servicios",
+			"/static/js/settings/services-form.js", "/static/js/settings/services.js"))
+	st.GET("/repairs/statuses", h.RequirePagePermission(models.ViewRepairStatus), h.ComingSoon("Estados de reparación", "settings"))
+	st.GET("/registers", h.RequirePagePermission(models.ViewPos), h.ComingSoon("Cajas", "settings"))
+}
+
+func registerAuthAPI(sessionRoutes *gin.RouterGroup, compress gin.HandlerFunc) *gin.RouterGroup {
 	authAPI := sessionRoutes.Group("/api/auth", compress)
 	authAPI.POST("/login", h.Login)
 	authAPI.POST("/logout", h.Logout)
@@ -239,7 +276,10 @@ func setupRouter() *gin.Engine {
 
 	// Perfil del usuario con sesión.
 	api.PUT("/users/me", h.UpdateProfile)
+	return api
+}
 
+func registerOrganizationAPI(api *gin.RouterGroup) {
 	// Organizaciones (plataforma). "mine" va antes que :id. GET /mine lo puede
 	// leer cualquier usuario con sesión; PUT /mine solo los administradores.
 	api.GET("/organizations/mine", h.GetMyOrganization)
@@ -258,43 +298,46 @@ func setupRouter() *gin.Engine {
 	orgs.PUT("/:id/users/:userId", h.RequirePermission(models.UpdateOrganizations), h.UpdateOrganizationUser)
 	orgs.PATCH("/:id/users/:userId/status", h.RequirePermission(models.DeleteOrganizations), h.UpdateOrganizationUserStatus)
 	orgs.DELETE("/:id/users/:userId", h.RequirePermission(models.DeleteOrganizations), h.DeleteOrganizationUser)
+}
 
-	// Todo lo de una organización: /api/:orgId/...
+func registerTenantAPI(api *gin.RouterGroup) {
 	tenant := api.Group("/:orgId", h.RequireTenant())
-
-	crud := func(prefix, view, update, del string, list, get, create, edit, status, remove gin.HandlerFunc) {
-		g := tenant.Group(prefix)
-		g.GET("", h.RequirePermission(view), list)
-		g.GET("/:id", h.RequirePermission(view), get)
-		g.POST("", h.RequirePermission(update), create)
-		g.PUT("/:id", h.RequirePermission(update), edit)
-		g.PATCH("/:id/status", h.RequirePermission(del), status)
-		g.DELETE("/:id", h.RequirePermission(del), remove)
-	}
-
 	tenant.GET("/roles/permissions", h.RequirePermission(models.ViewRoles), h.ListPermissions)
-	crud("/roles", models.ViewRoles, models.UpdateRoles, models.DeleteRoles,
+	registerCRUD(tenant, "/roles", models.ViewRoles, models.UpdateRoles, models.DeleteRoles,
 		h.ListRoles, h.GetRole, h.CreateRole, h.UpdateRole, h.UpdateRoleStatus, h.DeleteRole)
-	crud("/users", models.ViewUsers, models.UpdateUsers, models.DeleteUsers,
+	registerCRUD(tenant, "/users", models.ViewUsers, models.UpdateUsers, models.DeleteUsers,
 		h.ListUsers, h.GetUser, h.CreateUser, h.UpdateUser, h.UpdateUserStatus, h.DeleteUser)
-	crud("/categories", models.ViewCatalogs, models.UpdateCatalogs, models.DeleteCatalogs,
+	registerCRUD(tenant, "/categories", models.ViewCatalogs, models.UpdateCatalogs, models.DeleteCatalogs,
 		h.ListCategories, h.GetCategory, h.CreateCategory, h.UpdateCategory, h.UpdateCategoryStatus, h.DeleteCategory)
 	tenant.GET("/brands/:id/delete-impact", h.RequirePermission(models.DeleteCatalogs), h.GetBrandDeleteImpact)
-	crud("/brands", models.ViewCatalogs, models.UpdateCatalogs, models.DeleteCatalogs,
+	registerCRUD(tenant, "/brands", models.ViewCatalogs, models.UpdateCatalogs, models.DeleteCatalogs,
 		h.ListBrands, h.GetBrand, h.CreateBrand, h.UpdateBrand, h.UpdateBrandStatus, h.DeleteBrand)
-	crud("/models", models.ViewCatalogs, models.UpdateCatalogs, models.DeleteCatalogs,
+	registerCRUD(tenant, "/models", models.ViewCatalogs, models.UpdateCatalogs, models.DeleteCatalogs,
 		h.ListModels, h.GetModel, h.CreateModel, h.UpdateModel, h.UpdateModelStatus, h.DeleteModel)
-	crud("/services", models.ViewServices, models.UpdateServices, models.DeleteServices,
+	registerCRUD(tenant, "/services", models.ViewServices, models.UpdateServices, models.DeleteServices,
 		h.ListServices, h.GetService, h.CreateService, h.UpdateService, h.UpdateServiceStatus, h.DeleteService)
-	crud("/clients", models.ViewCustomers, models.UpdateCustomers, models.DeleteCustomers,
+	registerCRUD(tenant, "/clients", models.ViewCustomers, models.UpdateCustomers, models.DeleteCustomers,
 		h.ListClients, h.GetClient, h.CreateClient, h.UpdateClient, h.UpdateClientStatus, h.DeleteClient)
-	crud("/suppliers", models.ViewSuppliers, models.UpdateSuppliers, models.DeleteSuppliers,
+	registerCRUD(tenant, "/suppliers", models.ViewSuppliers, models.UpdateSuppliers, models.DeleteSuppliers,
 		h.ListSuppliers, h.GetSupplier, h.CreateSupplier, h.UpdateSupplier, h.UpdateSupplierStatus, h.DeleteSupplier)
 	tenant.GET("/products/options", h.RequirePermission(models.ViewInventory), h.ListProductOptions)
 	tenant.GET("/products/stats", h.RequirePermission(models.ViewInventory), h.GetProductStats)
-	crud("/products", models.ViewInventory, models.UpdateInventory, models.DeleteInventory,
+	registerCRUD(tenant, "/products", models.ViewInventory, models.UpdateInventory, models.DeleteInventory,
 		h.ListProducts, h.GetProduct, h.CreateProduct, h.UpdateProduct, h.UpdateProductStatus, h.DeleteProduct)
+	registerInventoryAPI(tenant)
+}
 
+func registerCRUD(tenant *gin.RouterGroup, prefix, view, update, del string, list, get, create, edit, status, remove gin.HandlerFunc) {
+	g := tenant.Group(prefix)
+	g.GET("", h.RequirePermission(view), list)
+	g.GET("/:id", h.RequirePermission(view), get)
+	g.POST("", h.RequirePermission(update), create)
+	g.PUT("/:id", h.RequirePermission(update), edit)
+	g.PATCH("/:id/status", h.RequirePermission(del), status)
+	g.DELETE("/:id", h.RequirePermission(del), remove)
+}
+
+func registerInventoryAPI(tenant *gin.RouterGroup) {
 	tenant.GET("/dashboard/summary", h.RequirePermission(models.ViewInventory), h.GetDashboardSummary)
 	mv := tenant.Group("/inventory/movements")
 	mv.GET("", h.RequirePermission(models.ViewInventory), h.ListMovements)
@@ -311,19 +354,4 @@ func setupRouter() *gin.Engine {
 	gr.GET("", h.RequirePermission(models.ViewInventory), h.ListGoodsReceipts)
 	gr.GET("/:id", h.RequirePermission(models.ViewInventory), h.GetGoodsReceipt)
 	gr.POST("", h.RequirePermission(models.UpdateInventory), h.CreateGoodsReceipt)
-
-	router.NoRoute(func(c *gin.Context) {
-		if strings.HasPrefix(c.Request.URL.Path, "/api/") {
-			c.JSON(http.StatusNotFound, gin.H{"title": "Not found", "status": 404, "detail": "La ruta no existe."})
-			return
-		}
-		// Un archivo estático que no existe es un 404, no una redirección al inicio.
-		if strings.HasPrefix(c.Request.URL.Path, "/static/") {
-			c.String(http.StatusNotFound, "404 not found")
-			return
-		}
-		c.Redirect(http.StatusFound, "/")
-	})
-
-	return router
 }

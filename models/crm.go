@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
-
-	"hook-repair/db"
 )
 
 // ── Clientes ───────────────────────────────────────────────────────────
@@ -192,7 +190,6 @@ const clientColumns = `id, name, customer_type, phone1, phone2, legal_name, emai
 	       address, neighborhood, city, state, post_code, country,
 	       titular_name, authorized_people, rfc, tax_regime, expense_type, active`
 const clientFrom = `customers`
-const clientSelect = "SELECT " + clientColumns + " FROM " + clientFrom
 
 func scanClient(sc interface{ Scan(...any) error }) (*Client, error) {
 	var c Client
@@ -214,46 +211,52 @@ func scanClient(sc interface{ Scan(...any) error }) (*Client, error) {
 	return &c, nil
 }
 
-func GetClients(orgID string, opts ListOptions) (Page[Client], error) {
+func loadContactPhones[T any](owner string, items []*T, fields func(*T) (string, *[]Phone)) error {
+	ids := make([]string, len(items))
+	for i, item := range items {
+		ids[i], _ = fields(item)
+	}
+	phones, err := loadPhones(owner, ids)
+	if err != nil {
+		return err
+	}
+	for i, item := range items {
+		_, destination := fields(item)
+		*destination = phones[ids[i]]
+	}
+	return nil
+}
 
-	out, err := readPage(opts, listSource{
-		columns: clientColumns, from: clientFrom,
-		where:       "organization_id = ? AND deleted_at IS NULL",
-		search:      likeColumns("CAST(id AS CHAR)", "name", "phone1", "email"),
-		sorts:       map[string]string{"id": "id", "name": "name", "type": "customer_type = 'distributor'", "email": "email"},
-		defaultSort: "name", id: "id", active: "active",
-	}, scanClient, orgID)
+func clientPhoneFields(item *Client) (string, *[]Phone) {
+	return item.ID, &item.Phones
+}
+
+var clientSource = listSource{
+	columns: clientColumns, from: clientFrom,
+	where:       "organization_id = ? AND deleted_at IS NULL",
+	search:      likeColumns("CAST(id AS CHAR)", "name", "phone1", "email"),
+	sorts:       map[string]string{"id": "id", "name": "name", "type": "customer_type = 'distributor'", "email": "email"},
+	defaultSort: "name", id: "id", active: "active",
+}
+
+func GetClients(orgID string, opts ListOptions) (Page[Client], error) {
+	out, err := readPage(opts, clientSource, scanClient, orgID)
 	if err != nil {
 		return out, err
 	}
-	ids := make([]string, len(out.Items))
-	for i := range out.Items {
-		ids[i] = out.Items[i].ID
-	}
-	phones, err := loadPhones(ownerCustomer, ids)
-	if err != nil {
-		return out, err
-	}
-	for i := range out.Items {
-		out.Items[i].Phones = phones[out.Items[i].ID]
-	}
-	return out, nil
+	err = loadContactPhones(ownerCustomer, itemPointers(out.Items), clientPhoneFields)
+	return out, err
 }
 
 // GetClient por id.
 func GetClient(orgID, id string) (*Client, error) {
-	c, err := scanClient(db.DB.QueryRow(clientSelect+` WHERE organization_id = ? AND id = ? AND deleted_at IS NULL`, orgID, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
+	c, err := getCatalogRow(clientSource, scanClient, orgID, id)
 	if err != nil {
 		return nil, err
 	}
-	phones, err := loadPhones(ownerCustomer, []string{c.ID})
-	if err != nil {
+	if err := loadContactPhones(ownerCustomer, []*Client{c}, clientPhoneFields); err != nil {
 		return nil, err
 	}
-	c.Phones = phones[c.ID]
 	return c, nil
 }
 
@@ -364,16 +367,12 @@ func UpdateClient(orgID, id string, r ClientRequest) (*Client, error) {
 		if err := clientIdentity.check(tx, orgID, id, strVal(r.Name), strVal(r.Phone1)); err != nil {
 			return err
 		}
-		res, err := tx.Exec(`UPDATE customers SET
+		if err := updateCatalogRow(tx, `UPDATE customers SET
 			customer_type=?, name=?, phone1=?, phone2=?, legal_name=?, email=?,
 			address=?, neighborhood=?, city=?, state=?, post_code=?, country=?,
 			titular_name=?, authorized_people=?, rfc=?, tax_regime=?, expense_type=?
-		WHERE id=? AND organization_id=? AND deleted_at IS NULL`, args...)
-		if err != nil {
+		WHERE id=? AND organization_id=? AND deleted_at IS NULL`, args...); err != nil {
 			return err
-		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			return ErrNotFound
 		}
 		return savePhones(tx, ownerCustomer, orgID, id, r.phones)
 	})
@@ -436,7 +435,6 @@ func (r *SupplierRequest) validate() error {
 
 const supplierColumns = `id, name, phone1, phone2, email, active`
 const supplierFrom = `suppliers`
-const supplierSelect = "SELECT " + supplierColumns + " FROM " + supplierFrom
 
 func scanSupplier(sc interface{ Scan(...any) error }) (*Supplier, error) {
 	var s Supplier
@@ -448,46 +446,36 @@ func scanSupplier(sc interface{ Scan(...any) error }) (*Supplier, error) {
 	return &s, nil
 }
 
-func GetSuppliers(orgID string, opts ListOptions) (Page[Supplier], error) {
+func supplierPhoneFields(item *Supplier) (string, *[]Phone) {
+	return item.ID, &item.Phones
+}
 
-	out, err := readPage(opts, listSource{
-		columns: supplierColumns, from: supplierFrom,
-		where:       "organization_id = ? AND deleted_at IS NULL",
-		search:      likeColumns("CAST(id AS CHAR)", "name", "email", "phone1"),
-		sorts:       map[string]string{"id": "id", "name": "name", "email": "email"},
-		defaultSort: "name", id: "id", active: "active",
-	}, scanSupplier, orgID)
+var supplierSource = listSource{
+	columns: supplierColumns, from: supplierFrom,
+	where:       "organization_id = ? AND deleted_at IS NULL",
+	search:      likeColumns("CAST(id AS CHAR)", "name", "email", "phone1"),
+	sorts:       map[string]string{"id": "id", "name": "name", "email": "email"},
+	defaultSort: "name", id: "id", active: "active",
+}
+
+func GetSuppliers(orgID string, opts ListOptions) (Page[Supplier], error) {
+	out, err := readPage(opts, supplierSource, scanSupplier, orgID)
 	if err != nil {
 		return out, err
 	}
-	ids := make([]string, len(out.Items))
-	for i := range out.Items {
-		ids[i] = out.Items[i].ID
-	}
-	phones, err := loadPhones(ownerSupplier, ids)
-	if err != nil {
-		return out, err
-	}
-	for i := range out.Items {
-		out.Items[i].Phones = phones[out.Items[i].ID]
-	}
-	return out, nil
+	err = loadContactPhones(ownerSupplier, itemPointers(out.Items), supplierPhoneFields)
+	return out, err
 }
 
 // GetSupplier por id.
 func GetSupplier(orgID, id string) (*Supplier, error) {
-	s, err := scanSupplier(db.DB.QueryRow(supplierSelect+` WHERE organization_id = ? AND id = ? AND deleted_at IS NULL`, orgID, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
+	s, err := getCatalogRow(supplierSource, scanSupplier, orgID, id)
 	if err != nil {
 		return nil, err
 	}
-	phones, err := loadPhones(ownerSupplier, []string{s.ID})
-	if err != nil {
+	if err := loadContactPhones(ownerSupplier, []*Supplier{s}, supplierPhoneFields); err != nil {
 		return nil, err
 	}
-	s.Phones = phones[s.ID]
 	return s, nil
 }
 
@@ -528,13 +516,9 @@ func UpdateSupplier(orgID, id string, r SupplierRequest) (*Supplier, error) {
 		if err := supplierIdentity.check(tx, orgID, id, strVal(r.Name), strVal(r.Email)); err != nil {
 			return err
 		}
-		res, err := tx.Exec(`UPDATE suppliers SET name=?, phone1=?, phone2=?, email=? WHERE organization_id=? AND id=? AND deleted_at IS NULL`,
-			strVal(r.Name), strVal(r.Phone1), trimOrNil(r.Phone2), strVal(r.Email), orgID, id)
-		if err != nil {
+		if err := updateCatalogRow(tx, `UPDATE suppliers SET name=?, phone1=?, phone2=?, email=? WHERE organization_id=? AND id=? AND deleted_at IS NULL`,
+			strVal(r.Name), strVal(r.Phone1), trimOrNil(r.Phone2), strVal(r.Email), orgID, id); err != nil {
 			return err
-		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			return ErrNotFound
 		}
 		return savePhones(tx, ownerSupplier, orgID, id, r.phones)
 	})

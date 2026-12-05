@@ -1,10 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
+const loadUI = require('./load-ui');
 
-const source = fs.readFileSync(path.join(__dirname, '..', '..', 'static', 'js', 'core', 'ui.js'), 'utf8');
 const context = {
   window: {},
   setTimeout,
@@ -15,9 +12,65 @@ const context = {
   },
 };
 
-vm.runInNewContext(source, context);
+loadUI(context);
 
 const ui = context.window.Hook.ui;
+
+test('crudPage exporta con los filtros y confirma el borrado con el impacto del servidor', async () => {
+  const browser = { window: {}, setTimeout, clearTimeout, document: { addEventListener() {} } };
+  loadUI(browser);
+  const Hook = browser.window.Hook;
+  const { ui } = Hook;
+  const requests = [];
+  const row = { id: '3', name: 'Marca de prueba' };
+  let view, pager, confirm, clickExport, exported;
+  Hook.getPage = async (path, query) => {
+    requests.push({ path, ...query });
+    return { items: [row], total: 11 };
+  };
+  Hook.getAllPages = async (path, query) => {
+    requests.push({ path, ...query });
+    return [row];
+  };
+  Hook.del = async (path) => requests.push(path);
+  ui.cardList = (_, options) => {
+    view = options;
+    return { render(rows) { assert.deepEqual(rows, [row]); } };
+  };
+  ui.pagination = (_, options) => { pager = options; };
+  ui.confirmDelete = (options) => { confirm = options; };
+  ui.toast = (message) => requests.push(message);
+  ui.downloadCSV = (name, _, rows) => { exported = [name, rows]; };
+  const exportButton = { dataset: {}, addEventListener(_, fn) { clickExport = fn; } };
+
+  const page = ui.crudPage({
+    endpoint: '/api/1/brands',
+    container: {},
+    search: null,
+    pager: {},
+    labels: { deleteTitle: 'Eliminar marca' },
+    params: () => ({ active: true }),
+    rowHtml: () => '',
+    csv: { button: exportButton, filename: 'marcas.csv', columns: [] },
+    deletion: { prepare: async (path) => ({ path: path + '?modelCount=2', detail: 'Se eliminarán 2 modelos asociados.' }) },
+  });
+  await page.load();
+  assert.equal(pager.total, 3);
+  await pager.onChange(2);
+  assert.equal(requests.at(-1).page, 2);
+  await page.state.sortBy('name');
+  clickExport({ currentTarget: exportButton });
+  await new Promise(setImmediate);
+  assert.deepEqual(requests.at(-1), { path: '/api/1/brands', active: true, q: '', sort: 'name' });
+  assert.deepEqual(exported, ['marcas.csv', [row]]);
+
+  await view.onAction('delete', row, { dataset: {} });
+  assert.equal(confirm.detail, 'Se eliminarán 2 modelos asociados.');
+  await confirm.onConfirm();
+  assert.equal(requests.at(-3), '/api/1/brands/3?modelCount=2');
+  assert.equal(requests.at(-2).page, 1);
+  assert.equal(requests.at(-1), 'Cambios guardados');
+});
 
 test('muestra la acción para reactivar un catálogo a quien puede cambiar su estado', () => {
   assert.match(ui.cardButtons({ canEdit: false, canDelete: true, active: false }), />Reactivar</);

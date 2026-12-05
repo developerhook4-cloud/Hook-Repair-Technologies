@@ -1,15 +1,12 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
+const loadUI = require('./load-ui');
 
 // Los objetos vienen de otro contexto de vm: se comparan por estructura JSON.
 const deepEqual = (actual, expected, message) => assert.deepEqual(JSON.parse(JSON.stringify(actual)), expected, message);
 
 // Helpers puros de ui.js que no dependen del DOM (los de listas y catálogos
 // están en ui.test.js).
-const source = fs.readFileSync(path.join(__dirname, '..', '..', 'static', 'js', 'core', 'ui.js'), 'utf8');
 const logged = [];
 const context = {
   window: {},
@@ -19,7 +16,7 @@ const context = {
   console: { error: (...args) => logged.push(args) },
   document: { addEventListener: () => {} },
 };
-vm.runInNewContext(source, context);
+loadUI(context);
 const ui = context.window.Hook.ui;
 
 test('esc escapa HTML y tolera null y undefined', () => {
