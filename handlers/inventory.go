@@ -94,7 +94,7 @@ var UpdateProductStatus = catalogStatus("products", "product", "Estatus del prod
 func ListMovements(c *gin.Context) {
 	productID := c.Query("productId")
 	if productID != "" && !models.IsID(productID) {
-		problem(c, http.StatusBadRequest, "Invalid inventory movement", "productId no es válido.")
+		problem(c, http.StatusBadRequest, "productId no es válido.")
 		return
 	}
 	listResponse(c, "inventory movement", func(opts models.ListOptions) (models.Page[models.Movement], error) {
@@ -125,7 +125,7 @@ func CreateMovement(c *gin.Context) {
 		respondError(c, err, "inventory movement")
 		return
 	}
-	c.JSON(http.StatusCreated, out)
+	mutation(c, http.StatusCreated, out.ID, "Movimiento registrado correctamente.")
 }
 
 // ── Órdenes de compra: /api/:orgId/purchase-orders ─────────────────────
@@ -168,7 +168,7 @@ func CreatePurchaseOrder(c *gin.Context) {
 func ListGoodsReceipts(c *gin.Context) {
 	poID := c.Query("purchaseOrderId")
 	if poID != "" && !models.IsID(poID) {
-		problem(c, http.StatusBadRequest, "Invalid goods receipt", "purchaseOrderId no es válido.")
+		problem(c, http.StatusBadRequest, "purchaseOrderId no es válido.")
 		return
 	}
 	listResponse(c, "goods receipt", func(opts models.ListOptions) (models.Page[models.GoodsReceipt], error) {

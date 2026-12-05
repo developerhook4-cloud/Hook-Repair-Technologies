@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"regexp"
 	"strconv"
@@ -94,7 +95,9 @@ func updateCatalogRow(ex execer, query string, args ...any) error {
 	if err != nil {
 		return err
 	}
-	if n, _ := result.RowsAffected(); n == 0 {
+	if n, err := result.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
 		return ErrNotFound
 	}
 	return nil
@@ -171,7 +174,10 @@ func jsonList(ns sql.NullString) []string {
 	if !ns.Valid || ns.String == "" || ns.String == "null" {
 		return out
 	}
-	_ = json.Unmarshal([]byte(ns.String), &out)
+	if err := json.Unmarshal([]byte(ns.String), &out); err != nil {
+		log.Printf("No se pudo leer el arreglo JSON almacenado: %v", err)
+		return []string{}
+	}
 	return out
 }
 
@@ -180,7 +186,11 @@ func toJSON(list []string) string {
 	if list == nil {
 		list = []string{}
 	}
-	b, _ := json.Marshal(list)
+	b, err := json.Marshal(list)
+	if err != nil {
+		log.Printf("No se pudo escribir el arreglo JSON: %v", err)
+		return "[]"
+	}
 	return string(b)
 }
 
@@ -204,7 +214,9 @@ func withTx(fn func(tx *sql.Tx) error) error {
 		return err
 	}
 	if err := fn(tx); err != nil {
-		_ = tx.Rollback()
+		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
+			log.Printf("Revertir transacción: %v", rollbackErr)
+		}
 		return err
 	}
 	return tx.Commit()

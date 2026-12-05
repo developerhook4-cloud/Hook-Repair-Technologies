@@ -83,7 +83,11 @@ func LoadPostalCatalog(r io.Reader) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer conn.Close()
+	defer func() {
+		if err := conn.Close(); err != nil {
+			log.Printf("Cerrar conexión del catálogo postal: %v", err)
+		}
+	}()
 
 	var got sql.NullInt64
 	if err := conn.QueryRowContext(ctx, `SELECT GET_LOCK(?, 60)`, postalLock).Scan(&got); err != nil {
@@ -92,7 +96,11 @@ func LoadPostalCatalog(r io.Reader) (int, error) {
 	if !got.Valid || got.Int64 != 1 {
 		return 0, fmt.Errorf("no se pudo obtener el candado de carga del catálogo postal")
 	}
-	defer conn.ExecContext(ctx, `SELECT RELEASE_LOCK(?)`, postalLock)
+	defer func() {
+		if _, err := conn.ExecContext(ctx, `SELECT RELEASE_LOCK(?)`, postalLock); err != nil {
+			log.Printf("Liberar candado del catálogo postal: %v", err)
+		}
+	}()
 
 	var one int
 	err = conn.QueryRowContext(ctx, `SELECT 1 FROM postal_codes LIMIT 1`).Scan(&one)
@@ -107,7 +115,11 @@ func LoadPostalCatalog(r io.Reader) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer tx.Rollback()
+	defer func() {
+		if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
+			log.Printf("Revertir carga del catálogo postal: %v", err)
+		}
+	}()
 
 	total := 0
 	batch := make([]any, 0, postalBatch*postalColumns)

@@ -7,22 +7,56 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
 	"hook-repair/models"
 )
 
-// problem responde con un error en JSON
-// (application/problem+json con title / status / detail).
-func problem(c *gin.Context, status int, title, detail string) {
+var problemTitles = map[int]string{
+	http.StatusBadRequest:            "Solicitud inválida",
+	http.StatusUnauthorized:          "Sesión no autorizada",
+	http.StatusForbidden:             "Acceso denegado",
+	http.StatusNotFound:              "No encontrado",
+	http.StatusMethodNotAllowed:      "Método no permitido",
+	http.StatusConflict:              "Conflicto",
+	http.StatusRequestEntityTooLarge: "Cuerpo de la solicitud demasiado grande",
+	http.StatusTooManyRequests:       "Demasiadas solicitudes",
+	http.StatusInternalServerError:   "Error interno del servidor",
+	http.StatusServiceUnavailable:    "Servicio no disponible",
+}
+
+const unexpectedError = "Ocurrió un error inesperado. Intenta de nuevo."
+
+func problem(c *gin.Context, status int, detail string) {
 	c.Header("Content-Type", "application/problem+json")
 	c.AbortWithStatusJSON(status, gin.H{
 		"type":   fmt.Sprintf("https://httpstatuses.com/%d", status),
-		"title":  title,
+		"title":  problemTitles[status],
 		"status": status,
 		"detail": detail,
 	})
+}
+
+func IsAPIPath(path string) bool {
+	return path == "/api" || strings.HasPrefix(path, "/api/")
+}
+
+func APINotFound(c *gin.Context) {
+	problem(c, http.StatusNotFound, "La ruta no existe.")
+}
+
+func APIMethodNotAllowed(c *gin.Context) {
+	problem(c, http.StatusMethodNotAllowed, "El método no está permitido en esta ruta.")
+}
+
+func RecoverRequest(c *gin.Context, _ any) {
+	if IsAPIPath(c.Request.URL.Path) && !c.Writer.Written() {
+		problem(c, http.StatusInternalServerError, unexpectedError)
+		return
+	}
+	c.AbortWithStatus(http.StatusInternalServerError)
 }
 
 // respondError traduce los errores de models a la respuesta HTTP correcta.
@@ -32,18 +66,18 @@ func respondError(c *gin.Context, err error, what string) {
 	var fe *models.ForbiddenError
 	switch {
 	case errors.As(err, &ve):
-		problem(c, http.StatusBadRequest, "Invalid "+what, ve.Msg)
+		problem(c, http.StatusBadRequest, ve.Msg)
 	case errors.As(err, &ce):
-		problem(c, http.StatusConflict, what+" conflict", ce.Msg)
+		problem(c, http.StatusConflict, ce.Msg)
 	case errors.As(err, &fe):
-		problem(c, http.StatusForbidden, "Forbidden", fe.Msg)
+		problem(c, http.StatusForbidden, fe.Msg)
 	case errors.Is(err, models.ErrNotFound):
-		problem(c, http.StatusNotFound, what+" not found", "El registro no existe.")
+		problem(c, http.StatusNotFound, "El registro no existe.")
 	case models.IsUniqueViolation(err):
-		problem(c, http.StatusConflict, what+" conflict", "El registro ya existe.")
+		problem(c, http.StatusConflict, "El registro ya existe.")
 	default:
 		log.Printf("[%s] %s %s: %v", what, c.Request.Method, c.Request.URL.Path, err)
-		problem(c, http.StatusInternalServerError, "Server error", "Ocurrió un error inesperado. Intenta de nuevo.")
+		problem(c, http.StatusInternalServerError, unexpectedError)
 	}
 }
 
@@ -56,7 +90,7 @@ func bodyTooLarge(c *gin.Context, err error) bool {
 	if !errors.As(err, &mbe) {
 		return false
 	}
-	problem(c, http.StatusRequestEntityTooLarge, "Payload too large", msgBodyTooLarge)
+	problem(c, http.StatusRequestEntityTooLarge, msgBodyTooLarge)
 	return true
 }
 
@@ -69,9 +103,9 @@ func bindJSON(c *gin.Context, dst any) bool {
 		}
 		var ve *models.ValidationError
 		if errors.As(err, &ve) {
-			problem(c, http.StatusBadRequest, "Invalid request", ve.Msg)
+			problem(c, http.StatusBadRequest, ve.Msg)
 		} else {
-			problem(c, http.StatusBadRequest, "Invalid request", "El cuerpo de la petición no es válido.")
+			problem(c, http.StatusBadRequest, "El cuerpo de la petición no es válido.")
 		}
 		return false
 	}
@@ -91,7 +125,7 @@ func statusFromRequest(c *gin.Context, def bool) (bool, bool) {
 	body, err := io.ReadAll(c.Request.Body)
 	if err != nil {
 		if !bodyTooLarge(c, err) {
-			problem(c, http.StatusBadRequest, "Invalid request", "El cuerpo de la petición no es válido.")
+			problem(c, http.StatusBadRequest, "El cuerpo de la petición no es válido.")
 		}
 		return false, false
 	}
@@ -103,7 +137,7 @@ func statusFromRequest(c *gin.Context, def bool) (bool, bool) {
 		IsActive *bool `json:"isActive"`
 	}
 	if err := json.Unmarshal(body, &in); err != nil {
-		problem(c, http.StatusBadRequest, "Invalid request", "El cuerpo de la petición no es válido.")
+		problem(c, http.StatusBadRequest, "El cuerpo de la petición no es válido.")
 		return false, false
 	}
 	switch {
@@ -119,7 +153,7 @@ func statusFromRequest(c *gin.Context, def bool) (bool, bool) {
 func idParam(c *gin.Context, name string) (string, bool) {
 	id := c.Param(name)
 	if !models.IsID(id) {
-		problem(c, http.StatusNotFound, "Not found", "El registro no existe.")
+		problem(c, http.StatusNotFound, "El registro no existe.")
 		return "", false
 	}
 	return id, true
