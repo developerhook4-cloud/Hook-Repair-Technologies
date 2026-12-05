@@ -324,6 +324,13 @@ const phoneLength = 10
 // espacios, guiones, puntos y paréntesis al escribirlo; el prefijo +52 o 52
 // (12 dígitos en total) se quita. Cualquier otro largo es error.
 func phoneDigits(label, phone string, required bool) (string, error) {
+	return phoneDigitsKeeping(label, phone, required, nil)
+}
+
+// phoneDigitsKeeping es phoneDigits, pero un número cuyos dígitos ya están
+// guardados en el registro que se edita (`stored`) se acepta aunque no tenga 10:
+// son teléfonos de antes de la regla y no deben bloquear otras ediciones.
+func phoneDigitsKeeping(label, phone string, required bool, stored map[string]bool) (string, error) {
 	phone = strings.TrimSpace(phone)
 	if phone == "" {
 		if required {
@@ -334,13 +341,10 @@ func phoneDigits(label, phone string, required bool) (string, error) {
 	if !phoneChars.MatchString(phone) || strings.Contains(phone[1:], "+") {
 		return "", Invalid("El %s solo puede tener números (el + solo va al inicio).", label)
 	}
-	var b strings.Builder
-	for _, r := range phone {
-		if r >= '0' && r <= '9' {
-			b.WriteRune(r)
-		}
+	digits := onlyDigits(phone)
+	if stored[digits] {
+		return digits, nil
 	}
-	digits := b.String()
 	if len(digits) == phoneLength+2 && strings.HasPrefix(digits, "52") {
 		digits = digits[2:]
 	}
@@ -355,13 +359,6 @@ func phoneDigits(label, phone string, required bool) (string, error) {
 func validPhone(label, phone string, required bool) error {
 	_, err := phoneDigits(label, phone, required)
 	return err
-}
-
-// normalizePhone valida el teléfono (phoneDigits) y lo deja solo con sus 10
-// dígitos, sin lada de país: "+52 (662) 123-4567" → "6621234567". Se guarda
-// igual sin importar cómo lo escribió quien lo capturó (KAN-145, KAN-160).
-func normalizePhone(label, phone string, required bool) (string, error) {
-	return phoneDigits(label, phone, required)
 }
 
 // rfcPattern — RFC de persona moral (12) o física (13), formato del SAT.
