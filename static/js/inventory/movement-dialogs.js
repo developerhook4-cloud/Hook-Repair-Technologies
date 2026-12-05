@@ -118,6 +118,7 @@
 
       const productSelect = ui.dropdown(m.el.querySelector('#ddProduct'), {
         loadOptions: ui.productOptions,
+        searchPlaceholder: 'Buscar por nombre, UPC o ID',
         placeholder: 'Seleccionar producto',
         onChange: async (id) => {
           const request = ++productRequest;

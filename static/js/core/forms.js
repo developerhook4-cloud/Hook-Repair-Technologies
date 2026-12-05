@@ -64,6 +64,9 @@
     const touched = {};
     const api = {
       values: () => ui.formValues(form),
+      touch(name) {
+        touched[name] = true;
+      },
       errors() {
         const vals = api.values();
         const errs = {};
@@ -102,7 +105,7 @@
     form.addEventListener('input', () => api.validate());
     form.addEventListener('focusout', (e) => {
       if (e.target.name && rules[e.target.name]) {
-        touched[e.target.name] = true;
+        api.touch(e.target.name);
         api.validate();
       }
     });

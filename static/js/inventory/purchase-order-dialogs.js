@@ -132,6 +132,7 @@
         order.lines.forEach((l, i) => {
           ui.dropdown(linesEl.querySelector(`[data-dd-line="${i}"]`), {
             loadOptions: ui.productOptions,
+            searchPlaceholder: 'Buscar por nombre, UPC o ID',
             selection: l.option,
             value: l.productId,
             placeholder: 'Selecciona un producto',

@@ -31,7 +31,7 @@
    * Devuelve { value, setValue, setItems, setDisabled }.
    */
   ui.dropdown = function (container, opts) {
-    const o = Object.assign({ items: [], value: null, placeholder: 'Seleccionar', none: null, up: false, variant: 'outline' }, opts);
+    const o = Object.assign({ items: [], value: null, placeholder: 'Seleccionar', searchPlaceholder: 'Buscar opciones', none: null, up: false, variant: 'outline' }, opts);
     let selection = o.selection || null;
     let request = 0;
     let searchTimer;
@@ -50,7 +50,7 @@
         ${ui.icon('chevron-down', 'dd__chevron')}
       </button>
       <div class="dd__panel${o.up ? ' dd__panel--up' : ''}" hidden>
-        ${o.loadOptions ? '<input type="search" class="input input--tight dd__search" placeholder="Buscar…" aria-label="Buscar opciones" />' : ''}
+        ${o.loadOptions ? `<input type="search" class="input input--tight dd__search" placeholder="${esc(o.searchPlaceholder)}" aria-label="${esc(o.searchPlaceholder)}" />` : ''}
         <ul id="${listId}" class="dd__list" role="listbox" tabindex="-1"></ul>
         <p class="dd__empty" role="status" hidden></p>
         ${o.loadOptions ? '<button type="button" class="dd__option dd__more" data-more hidden>Ver más resultados</button>' : ''}
