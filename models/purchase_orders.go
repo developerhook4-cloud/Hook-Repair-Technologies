@@ -499,136 +499,160 @@ func CreateGoodsReceipt(orgID, userID string, r GoodsReceiptRequest) (*GoodsRece
 			return Conflict("Una orden con estado %s no puede recibir mercancía.", order.status)
 		}
 
-		type poLine struct {
-			id, productID, productName string
-			qty, received, stock       int
-			serialized                 bool
-		}
-		rows, err := tx.Query(`
-			SELECT l.id, l.product_id, COALESCE(p.name, ''), l.quantity,
-			       COALESCE((SELECT SUM(g.received_quantity) FROM goods_receipt_lines g WHERE g.purchase_order_line_id = l.id), 0),
-			       COALESCE(p.in_stock, 0), COALESCE(p.is_serialized, 0), p.id IS NOT NULL
-			FROM purchase_order_lines l
-			LEFT JOIN products p ON p.id = l.product_id AND p.organization_id = ? AND p.deleted_at IS NULL
-			WHERE l.purchase_order_id = ?
-			ORDER BY p.name
-			FOR UPDATE`, orgID, order.number)
+		lines, err := loadReceiptLines(tx, orgID, order.number)
 		if err != nil {
 			return err
 		}
-		lines := []poLine{}
-		for rows.Next() {
-			var l poLine
-			var productExists bool
-			if err := rows.Scan(&l.id, &l.productID, &l.productName, &l.qty, &l.received, &l.stock, &l.serialized, &productExists); err != nil {
-				rows.Close()
-				return err
-			}
-			if !productExists {
-				rows.Close()
-				return Conflict("No se puede recibir la orden #%d porque el producto #%s está eliminado o no pertenece a la organización.", order.number, l.productID)
-			}
-			lines = append(lines, l)
-		}
-		err = rows.Err()
-		rows.Close()
+		plan, err := planReceipt(lines, r.Lines)
 		if err != nil {
 			return err
 		}
-
-		// Recibir "todo lo pendiente" sin renglones no sirve si hay serializados:
-		// cada pieza necesita su IMEI (KAN-137).
-		if r.Lines == nil {
-			for _, l := range lines {
-				if l.serialized && l.qty-l.received > 0 {
-					return Invalid("%s es serializado: captura los IMEI de cada pieza para recibirlo.", l.productName)
-				}
-			}
-		}
-		requested := make(map[string]GoodsReceiptLineRequest, len(r.Lines))
-		if r.Lines != nil {
-			known := map[string]bool{}
-			for _, l := range lines {
-				known[l.id] = true
-			}
-			for _, l := range r.Lines {
-				if !known[l.PurchaseOrderLineID] {
-					return Invalid("El renglón %s no pertenece a la orden de compra.", l.PurchaseOrderLineID)
-				}
-				requested[l.PurchaseOrderLineID] = l
-			}
-		}
-
-		now := time.Now().UTC()
-		id, err = insert(tx, `INSERT INTO goods_receipts (organization_id, purchase_order_id, received_by, notes, created_at)
-			VALUES (?,?,?,?,?)`, orgID, order.number, userID, trimOrNil(r.Notes), now)
-		if err != nil {
-			return err
-		}
-		fully := true
-		receivedAny := false
-		for _, l := range lines {
-			pending := l.qty - l.received
-			if pending <= 0 {
-				continue
-			}
-			line, listed := requested[l.id]
-			qty := 0
-			if r.Lines == nil || listed {
-				qty = pending
-				if line.ReceivedQuantity != nil {
-					qty = *line.ReceivedQuantity
-				}
-			}
-			if qty > pending {
-				return Invalid("La cantidad recibida de %s no puede pasar de lo pendiente (%d).", l.productName, pending)
-			}
-			if qty < pending {
-				fully = false
-			}
-			if qty == 0 {
-				continue
-			}
-			if l.serialized {
-				serials, err := serialsForQuantity(line.Serials, qty, l.productName)
-				if err != nil {
-					return err
-				}
-				if err := insertSerials(tx, orgID, l.productID, serials); err != nil {
-					return err
-				}
-			} else if len(line.Serials) > 0 {
-				return Invalid("%s no es serializado; no lleva IMEI.", l.productName)
-			}
-			receivedAny = true
-			if _, err := tx.Exec(`INSERT INTO goods_receipt_lines
-				(goods_receipt_id, purchase_order_line_id, product_id, ordered_quantity, received_quantity)
-				VALUES (?,?,?,?,?)`, id, l.id, l.productID, l.qty, qty); err != nil {
-				return err
-			}
-			next := l.stock + qty
-			if _, err := tx.Exec(`UPDATE products SET in_stock = ? WHERE id = ?`, next, l.productID); err != nil {
-				return err
-			}
-			if _, err := tx.Exec(`INSERT INTO inventory_movements
-				(organization_id, product_id, type, quantity, previous_stock, current_stock, reason, created_at)
-				VALUES (?,?,'Entry',?,?,?,?,?)`,
-				orgID, l.productID, qty, l.stock, next, fmt.Sprintf("Recepción de orden de compra #%d", order.number), now); err != nil {
-				return err
-			}
-		}
-		if !receivedAny {
-			return Invalid("La recepción debe recibir al menos una unidad.")
-		}
-		newStatus := POReceivedPartially
-		if fully {
-			newStatus = POReceived
-		}
-		_, err = tx.Exec(`UPDATE purchase_orders SET status = ? WHERE id = ?`, newStatus, order.number)
+		id, err = recordReceipt(tx, orgID, userID, order.number, r.Notes, plan)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	return GetGoodsReceipt(orgID, id)
+}
+
+type receiptOrderLine struct {
+	id, productID, productName string
+	qty, received, stock       int
+	serialized                 bool
+}
+
+func loadReceiptLines(tx *sql.Tx, orgID string, orderNumber int) ([]receiptOrderLine, error) {
+	rows, err := tx.Query(`
+		SELECT l.id, l.product_id, COALESCE(p.name, ''), l.quantity,
+		       COALESCE((SELECT SUM(g.received_quantity) FROM goods_receipt_lines g WHERE g.purchase_order_line_id = l.id), 0),
+		       COALESCE(p.in_stock, 0), COALESCE(p.is_serialized, 0), p.id IS NOT NULL
+		FROM purchase_order_lines l
+		LEFT JOIN products p ON p.id = l.product_id AND p.organization_id = ? AND p.deleted_at IS NULL
+		WHERE l.purchase_order_id = ?
+		ORDER BY p.name
+		FOR UPDATE`, orgID, orderNumber)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var lines []receiptOrderLine
+	for rows.Next() {
+		var l receiptOrderLine
+		var productExists bool
+		if err := rows.Scan(&l.id, &l.productID, &l.productName, &l.qty, &l.received, &l.stock, &l.serialized, &productExists); err != nil {
+			return nil, err
+		}
+		if !productExists {
+			return nil, Conflict("No se puede recibir la orden #%d porque el producto #%s está eliminado o no pertenece a la organización.", orderNumber, l.productID)
+		}
+		lines = append(lines, l)
+	}
+	return lines, rows.Err()
+}
+
+type receiptLine struct {
+	receiptOrderLine
+	quantity int
+	serials  []string
+}
+
+func planReceipt(lines []receiptOrderLine, requests []GoodsReceiptLineRequest) ([]receiptLine, error) {
+	known := make(map[string]bool, len(lines))
+	for _, line := range lines {
+		if requests == nil && line.serialized && line.qty-line.received > 0 {
+			return nil, Invalid("%s es serializado: captura los IMEI de cada pieza para recibirlo.", line.productName)
+		}
+		known[line.id] = true
+	}
+	requested := make(map[string]GoodsReceiptLineRequest, len(requests))
+	for _, line := range requests {
+		if !known[line.PurchaseOrderLineID] {
+			return nil, Invalid("El renglón %s no pertenece a la orden de compra.", line.PurchaseOrderLineID)
+		}
+		requested[line.PurchaseOrderLineID] = line
+	}
+
+	// Una lista explícita solo recibe sus propios renglones.
+	var plan []receiptLine
+	for _, line := range lines {
+		pending := line.qty - line.received
+		if pending <= 0 {
+			continue
+		}
+		request, listed := requested[line.id]
+		quantity := 0
+		if requests == nil || listed {
+			quantity = pending
+			if request.ReceivedQuantity != nil {
+				quantity = *request.ReceivedQuantity
+			}
+		}
+		plan = append(plan, receiptLine{receiptOrderLine: line, quantity: quantity, serials: request.Serials})
+	}
+	return plan, nil
+}
+
+func recordReceipt(tx *sql.Tx, orgID, userID string, orderNumber int, notes *string, plan []receiptLine) (string, error) {
+	now := time.Now().UTC()
+	id, err := insert(tx, `INSERT INTO goods_receipts (organization_id, purchase_order_id, received_by, notes, created_at)
+		VALUES (?,?,?,?,?)`, orgID, orderNumber, userID, trimOrNil(notes), now)
+	if err != nil {
+		return "", err
+	}
+	fully, receivedAny := true, false
+	reason := fmt.Sprintf("Recepción de orden de compra #%d", orderNumber)
+	for _, line := range plan {
+		pending := line.qty - line.received
+		if line.quantity > pending {
+			return "", Invalid("La cantidad recibida de %s no puede pasar de lo pendiente (%d).", line.productName, pending)
+		}
+		if line.quantity < pending {
+			fully = false
+		}
+		if line.quantity == 0 {
+			continue
+		}
+		if err := applyReceiptLine(tx, orgID, id, line, reason, now); err != nil {
+			return "", err
+		}
+		receivedAny = true
+	}
+	if !receivedAny {
+		return "", Invalid("La recepción debe recibir al menos una unidad.")
+	}
+	status := POReceivedPartially
+	if fully {
+		status = POReceived
+	}
+	_, err = tx.Exec(`UPDATE purchase_orders SET status = ? WHERE id = ?`, status, orderNumber)
+	return id, err
+}
+
+func applyReceiptLine(tx *sql.Tx, orgID, receiptID string, line receiptLine, reason string, now time.Time) error {
+	if line.serialized {
+		serials, err := serialsForQuantity(line.serials, line.quantity, line.productName)
+		if err != nil {
+			return err
+		}
+		if err := insertSerials(tx, orgID, line.productID, serials); err != nil {
+			return err
+		}
+	} else if len(line.serials) > 0 {
+		return Invalid("%s no es serializado; no lleva IMEI.", line.productName)
+	}
+	if _, err := tx.Exec(`INSERT INTO goods_receipt_lines
+		(goods_receipt_id, purchase_order_line_id, product_id, ordered_quantity, received_quantity)
+		VALUES (?,?,?,?,?)`, receiptID, line.id, line.productID, line.qty, line.quantity); err != nil {
+		return err
+	}
+	next := line.stock + line.quantity
+	if _, err := tx.Exec(`UPDATE products SET in_stock = ? WHERE id = ?`, next, line.productID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`INSERT INTO inventory_movements
+		(organization_id, product_id, type, quantity, previous_stock, current_stock, reason, created_at)
+		VALUES (?,?,'Entry',?,?,?,?,?)`,
+		orgID, line.productID, line.quantity, line.stock, next, reason, now)
+	return err
 }

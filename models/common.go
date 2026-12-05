@@ -82,6 +82,24 @@ type execer interface {
 	Exec(query string, args ...any) (sql.Result, error)
 }
 
+func catalogWriteError(err error, duplicateMessage string) error {
+	if IsUniqueViolation(err) {
+		return Conflict("%s", duplicateMessage)
+	}
+	return err
+}
+
+func updateCatalogRow(ex execer, query string, args ...any) error {
+	result, err := ex.Exec(query, args...)
+	if err != nil {
+		return err
+	}
+	if n, _ := result.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // insert ejecuta un INSERT y devuelve el id nuevo.
 func insert(ex execer, query string, args ...any) (string, error) {
 	res, err := ex.Exec(query, args...)

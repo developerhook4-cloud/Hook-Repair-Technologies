@@ -43,7 +43,7 @@ type PageData struct {
 	User             *models.SessionUser
 	SessionJSON      template.JS
 	Sidebar          *Sidebar
-	Script           string   // JS propio de la página (/static/js/...)
+	Scripts          []string // JS propio de la página, en orden de carga.
 	Styles           []string // CSS propio de la página (/static/css/...)
 	Heading          string   // título para "Próximamente"
 	Description      string   // texto corto bajo el título de la página
@@ -178,9 +178,9 @@ var pageDescriptions = map[string]string{
 	"settings-services":         "Las reparaciones que ofreces y sus precios.",
 }
 
-func newPage(c *gin.Context, tmpl, title, script string) PageData {
+func newPage(c *gin.Context, tmpl, title string, scripts ...string) PageData {
 	u := currentUser(c)
-	p := PageData{Title: title, User: u, SessionJSON: sessionJSON(u), Script: script, Path: c.Request.URL.Path, Description: pageDescriptions[tmpl]}
+	p := PageData{Title: title, User: u, SessionJSON: sessionJSON(u), Scripts: scripts, Path: c.Request.URL.Path, Description: pageDescriptions[tmpl]}
 	p.PermissionDenied = c.Query("denied") == "1"
 	if css, ok := pageStyles[tmpl]; ok {
 		p.Styles = []string{css}
@@ -189,25 +189,25 @@ func newPage(c *gin.Context, tmpl, title, script string) PageData {
 }
 
 // Page renderiza una página sin menú lateral.
-func Page(tmpl, title, script string) gin.HandlerFunc {
+func Page(tmpl, title string, scripts ...string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		c.HTML(http.StatusOK, tmpl, newPage(c, tmpl, title, script))
+		c.HTML(http.StatusOK, tmpl, newPage(c, tmpl, title, scripts...))
 	}
 }
 
 // SettingsPage renderiza una página dentro del layout de Configuración.
-func SettingsPage(tmpl, title, script string) gin.HandlerFunc {
+func SettingsPage(tmpl, title string, scripts ...string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		p := newPage(c, tmpl, title, script)
+		p := newPage(c, tmpl, title, scripts...)
 		p.Sidebar = buildSidebar("Configuración", "gear", settingsMenu(), p.Path, p.User)
 		c.HTML(http.StatusOK, tmpl, p)
 	}
 }
 
 // InventoryPage renderiza una página dentro del layout de Inventario.
-func InventoryPage(tmpl, title, script string) gin.HandlerFunc {
+func InventoryPage(tmpl, title string, scripts ...string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		p := newPage(c, tmpl, title, script)
+		p := newPage(c, tmpl, title, scripts...)
 		p.Sidebar = buildSidebar("Inventario", "boxes-stacked", inventoryMenu(), p.Path, p.User)
 		c.HTML(http.StatusOK, tmpl, p)
 	}
@@ -221,7 +221,7 @@ func ComingSoon(heading, layout string) gin.HandlerFunc {
 		if layout != "" {
 			tmpl = "coming-soon-" + layout
 		}
-		p := newPage(c, tmpl, heading, "")
+		p := newPage(c, tmpl, heading)
 		p.Heading = heading
 		p.Description = "Esta sección está en construcción."
 		switch layout {

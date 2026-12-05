@@ -1,7 +1,7 @@
 {{/* ─────────────────────────────────────────────────────────────────
    Piezas comunes de todas las páginas:
    - "head"      <head> con estilos, íconos y la sesión para el JS
-   - "scripts"   JS común + el JS propio de la página (.Script)
+   - "scripts"   JS común + el JS propio de la página (.Scripts)
    - "app-start" / "app-end"  menú lateral + barra de usuario + título
    - "layout-start" / "layout-end"  lo mismo + pestañas de la sección
      (Inventario o Configuración, según .Sidebar)
@@ -35,8 +35,15 @@
 {{define "scripts"}}
   <script src="{{asset "/static/js/core/api.js"}}"></script>
   <script src="{{asset "/static/js/core/ui.js"}}"></script>
+  <script src="{{asset "/static/js/core/modal.js"}}"></script>
+  <script src="{{asset "/static/js/core/dropdown.js"}}"></script>
+  <script src="{{asset "/static/js/core/table.js"}}"></script>
+  <script src="{{asset "/static/js/core/forms.js"}}"></script>
+  <script src="{{asset "/static/js/core/phones.js"}}"></script>
+  <script src="{{asset "/static/js/core/address.js"}}"></script>
+  <script src="{{asset "/static/js/core/crud.js"}}"></script>
   <script src="{{asset "/static/js/core/layout.js"}}"></script>
-  {{if .Script}}<script src="{{asset .Script}}"></script>{{end}}
+  {{range .Scripts}}<script src="{{asset .}}"></script>{{end}}
 {{end}}
 
 {{define "page-start"}}{{template "head" .}}
