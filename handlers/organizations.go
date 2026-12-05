@@ -158,16 +158,9 @@ func UpdateOrganizationUser(c *gin.Context) {
 	if !requireActiveChangePermission(c, id, userID, in.Active, models.DeleteOrganizations) {
 		return
 	}
-	u, err := models.UpdateUser(currentUser(c), id, userID, in)
-	if err != nil {
+	if _, err := models.UpdateUser(currentUser(c), id, userID, in); err != nil {
 		respondError(c, err, "user")
 		return
-	}
-	if in.Active != nil && *in.Active != u.Active {
-		if err := models.SetUserStatus(currentUser(c), id, userID, *in.Active); err != nil {
-			respondError(c, err, "user")
-			return
-		}
 	}
 	// Si el usuario editado es quien tiene la sesión y cambió su contraseña, se
 	// vuelve a guardar la sesión actual con la versión nueva (KAN-143).

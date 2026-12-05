@@ -130,7 +130,8 @@ func CreateUser(c *gin.Context) {
 	c.JSON(http.StatusCreated, u)
 }
 
-// UpdateUser — PUT /:id (si trae "active" también cambia el estado).
+// UpdateUser — PUT /:id (si trae "active" también cambia el estado, en la misma
+// transacción que los demás campos).
 func UpdateUser(c *gin.Context) {
 	id, ok := idParam(c, "id")
 	if !ok {
@@ -153,13 +154,6 @@ func UpdateUser(c *gin.Context) {
 	if err != nil {
 		respondError(c, err, "user")
 		return
-	}
-	if in.Active != nil && *in.Active != u.Active {
-		if err := models.SetUserStatus(currentUser(c), orgOf(c), id, *in.Active); err != nil {
-			respondError(c, err, "user")
-			return
-		}
-		u, _ = models.GetUser(orgOf(c), id)
 	}
 	// Si el usuario cambió su PROPIA contraseña, la versión de sesiones subió: se
 	// vuelve a guardar la sesión actual para no sacarlo (KAN-143).
