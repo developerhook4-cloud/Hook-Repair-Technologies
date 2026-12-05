@@ -52,7 +52,8 @@ type SaveOrganizationRequest struct {
 	// Phones — teléfonos múltiples (KAN-101). Si no viene, se usan phone1 / phone2.
 	Phones []Phone `json:"phones"`
 
-	phones []Phone // lista ya validada (la llena normalize)
+	phones       []Phone         // lista ya validada (la llena normalize)
+	storedPhones map[string]bool // teléfonos ya guardados (solo al editar)
 }
 
 func (r *SaveOrganizationRequest) normalize() error {
@@ -69,7 +70,7 @@ func (r *SaveOrganizationRequest) normalize() error {
 	}
 	var err error
 	if r.phones, err = resolvePhones(r.Phones, r.Phone1, r.Phone2,
-		phoneRules{label1: "teléfono", label2: "celular", kind2: "celular"}); err != nil {
+		phoneRules{label1: "teléfono", label2: "celular", kind2: "celular", stored: r.storedPhones}); err != nil {
 		return err
 	}
 	// phone1 / phone2 se mantienen iguales a los dos primeros números.
@@ -342,16 +343,20 @@ func EnsureDefaultRoles() {
 
 // UpdateOrganization edita los datos (no el estado).
 func UpdateOrganization(id string, r SaveOrganizationRequest) (*Organization, error) {
-	if err := r.normalize(); err != nil {
+	if _, err := GetOrganization(id); err != nil {
 		return nil, err
 	}
-	if _, err := GetOrganization(id); err != nil {
+	var err error
+	if r.storedPhones, err = storedPhoneDigits(ownerOrganization, id); err != nil {
+		return nil, err
+	}
+	if err := r.normalize(); err != nil {
 		return nil, err
 	}
 	if err := orgNameOrEmailTaken(r.Name, r.Email, id); err != nil {
 		return nil, err
 	}
-	err := withTx(func(tx *sql.Tx) error {
+	err = withTx(func(tx *sql.Tx) error {
 		if _, err := tx.Exec(`UPDATE organizations SET
 			name=?, email=?, website=?, phone1=?, phone2=?,
 			address=?, neighborhood=?, city=?, state=?, post_code=?, country=?

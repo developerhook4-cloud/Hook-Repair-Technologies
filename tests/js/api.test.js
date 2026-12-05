@@ -244,6 +244,28 @@ test('editar un elemento de catálogo invalida su caché', async () => {
   assert.equal(calls.length, 3);
 });
 
+test('cambiar el estado o eliminar un elemento de catálogo invalida su caché', async () => {
+  let value = 'antes';
+  const { Hook, calls } = load({
+    handler: async (url, init) => {
+      if (init.method === 'PATCH' || init.method === 'DELETE') {
+        value = 'después';
+        return reply(200, {});
+      }
+      return reply(200, { items: [value], total: 1 });
+    },
+  });
+  deepEqual(await Hook.activeCatalog('/api/7/brands'), ['antes']);
+  await Hook.patch('/api/7/brands/1/status', { active: false });
+  deepEqual(await Hook.activeCatalog('/api/7/brands'), ['después']);
+
+  value = 'antes';
+  await Hook.activeCatalog('/api/7/categories');
+  await Hook.del('/api/7/categories/1');
+  deepEqual(await Hook.activeCatalog('/api/7/categories'), ['después']);
+  assert.equal(calls.length, 6);
+});
+
 test('un alta o edición fallida conserva la caché del catálogo', async () => {
   const { Hook, calls } = load({
     handler: async (url, init) => {

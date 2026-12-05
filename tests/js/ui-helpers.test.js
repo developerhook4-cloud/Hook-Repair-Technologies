@@ -168,6 +168,15 @@ test('csvCell entrecomilla comas, saltos de línea y punto y coma', () => {
   assert.equal(ui.csvCell('a\nb'), '"a\nb"');
 });
 
+test('csvCell deja los números negativos como número y protege las fórmulas', () => {
+  assert.equal(ui.csvCell(-5), '-5');
+  assert.equal(ui.csvCell('-12.50'), '-12.50');
+  assert.equal(ui.csvCell('-1+2'), "'-1+2");
+  assert.equal(ui.csvCell('-cmd|calc'), "'-cmd|calc");
+  assert.equal(ui.csvCell('=SUMA(A1)'), "'=SUMA(A1)");
+  assert.equal(ui.csvCell('+5'), "'+5");
+});
+
 test('date y dateTime devuelven vacío sin valor y el texto original si no es fecha', () => {
   assert.equal(ui.date(''), '');
   assert.equal(ui.date(null), '');

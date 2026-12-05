@@ -177,7 +177,9 @@ test('escapa fórmulas al exportar CSV', () => {
   // Excel/Sheets ejecutan celdas que empiezan con = + - @ tab o CR (KAN-166).
   assert.equal(ui.csvCell('=SUM(A1)'), "'=SUM(A1)");
   assert.equal(ui.csvCell('+1'), "'+1");
-  assert.equal(ui.csvCell('-1'), "'-1");
+  assert.equal(ui.csvCell('-1+1'), "'-1+1");
+  // Un número negativo no es fórmula: queda como número (H-10).
+  assert.equal(ui.csvCell('-1'), '-1');
   assert.equal(ui.csvCell('@x'), "'@x");
   assert.equal(ui.csvCell('\tx'), "'\tx");
   assert.equal(ui.csvCell('\rx'), '"\'\rx"');

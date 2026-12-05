@@ -110,9 +110,6 @@ y `/api/:orgId/goods-receipts` acepta `purchaseOrderId`.
   login) y `X-Forwarded-Host`. Vacía = no se confía en nadie: se usa la IP de la
   conexión y nadie puede falsear la suya, pero tras Railway todos los clientes
   compartirían la IP del proxy; en producción se avisa en el log al arrancar.
-- `LOG_PROXY_DEBUG=1` (temporal): anota en el log, por petición a `/health`,
-  `RemoteIP`, `X-Forwarded-For` y `X-Real-IP` para saber qué poner en
-  `TRUSTED_PROXIES`. Quitar al terminar.
 - Railway detecta `go.mod` y compila solo. `PORT` lo pone Railway.
 - Despliegue continuo: cada push a `main` se despliega solo, pero Railway
   espera a que el CI de GitHub (`test`) pase (*Wait for CI*). Si el CI falla,

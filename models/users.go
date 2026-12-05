@@ -244,25 +244,30 @@ func UpdateUser(actor *SessionUser, orgID, userID string, r SaveUserRequest) (*U
 	}
 	query := `UPDATE users SET name=?, email=?`
 	args := []any{r.Name, r.Email}
+	passwordChanged := strings.TrimSpace(r.Password) != ""
+	// Cambiar el correo o la contraseña invalida las sesiones abiertas del usuario (KAN-143).
+	if passwordChanged || r.Email != current.Email {
+		query += `, session_version=session_version+1`
+	}
 	if r.RoleID != "" {
 		query += `, role_id=?`
 		args = append(args, roleID)
 	}
-	if strings.TrimSpace(r.Password) != "" {
+	if passwordChanged {
 		hash, err := HashPassword(r.Password)
 		if err != nil {
 			return nil, err
 		}
-		// Cambiar la contraseña invalida las sesiones abiertas del usuario (KAN-143).
-		query += `, password_hash=?, session_version=session_version+1`
+		query += `, password_hash=?`
 		args = append(args, hash)
 	}
 	query += ` WHERE organization_id=? AND id=?`
 	args = append(args, orgID, userID)
+	changeStatus := r.Active != nil && *r.Active != current.Active
 	// Una edición que omite roleId no vuelve a escribir el rol: así no restaura
 	// una versión anterior si otro administrador lo cambió mientras tanto.
 	err = withTx(func(tx *sql.Tx) error {
-		if r.RoleID != "" {
+		if r.RoleID != "" || changeStatus {
 			if err := lockOrganization(tx, orgID); err != nil {
 				return err
 			}
@@ -276,8 +281,15 @@ func UpdateUser(actor *SessionUser, orgID, userID string, r SaveUserRequest) (*U
 				}
 			}
 		}
-		_, err := tx.Exec(query, args...)
-		return err
+		if _, err := tx.Exec(query, args...); err != nil {
+			return err
+		}
+		// El cambio de estado va en la misma transacción: si falla (último
+		// administrador, rol inactivo) tampoco se guardan los demás campos.
+		if changeStatus {
+			return setUserActiveLocked(tx, orgID, userID, *r.Active)
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -299,31 +311,38 @@ func SetUserStatus(actor *SessionUser, orgID, userID string, active bool) error 
 		if err := lockOrganization(tx, orgID); err != nil {
 			return err
 		}
-		if active {
-			var roleID string
-			if err := tx.QueryRow(`SELECT role_id FROM users WHERE organization_id = ? AND id = ? AND deleted_at IS NULL`, orgID, userID).Scan(&roleID); err != nil {
-				if errors.Is(err, sql.ErrNoRows) {
-					return ErrNotFound
-				}
-				return err
-			}
-			if _, err := roleForAssignmentLocked(tx, orgID, roleID); err != nil {
-				return err
-			}
-		} else if err := ensureAdminRemains(tx, orgID, userID, ""); err != nil {
-			return err
-		}
-		// Activar o desactivar también invalida las sesiones ya emitidas (KAN-143): al
-		// reactivarlo no reviven las cookies de antes.
-		res, err := tx.Exec(`UPDATE users SET active=?, session_version=session_version+1 WHERE organization_id=? AND id=? AND deleted_at IS NULL`, active, orgID, userID)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			return ErrNotFound
-		}
-		return nil
+		return setUserActiveLocked(tx, orgID, userID, active)
 	})
+}
+
+// setUserActiveLocked activa o desactiva al usuario dentro de la transacción de
+// quien ya tomó lockOrganization. Al activar exige que su rol (el vigente en la
+// transacción) sea asignable; al desactivar, que quede otro administrador.
+func setUserActiveLocked(tx *sql.Tx, orgID, userID string, active bool) error {
+	if active {
+		var roleID string
+		if err := tx.QueryRow(`SELECT role_id FROM users WHERE organization_id = ? AND id = ? AND deleted_at IS NULL`, orgID, userID).Scan(&roleID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
+		if _, err := roleForAssignmentLocked(tx, orgID, roleID); err != nil {
+			return err
+		}
+	} else if err := ensureAdminRemains(tx, orgID, userID, ""); err != nil {
+		return err
+	}
+	// Activar o desactivar también invalida las sesiones ya emitidas (KAN-143): al
+	// reactivarlo no reviven las cookies de antes.
+	res, err := tx.Exec(`UPDATE users SET active=?, session_version=session_version+1 WHERE organization_id=? AND id=? AND deleted_at IS NULL`, active, orgID, userID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // UpdateProfileRequest — "Configurar perfil" del usuario con sesión.
@@ -354,10 +373,13 @@ func UpdateProfile(userID string, r UpdateProfileRequest) error {
 	if runeLen(name) > maxProfileNameLen {
 		return Invalid("El nombre no puede tener más de %d caracteres.", maxProfileNameLen)
 	}
-	var currentEmail, hash string
+	if !validPersonName(name) {
+		return Invalid("El nombre solo puede tener letras, espacios, puntos, apóstrofes o guiones.")
+	}
+	var orgID, currentEmail, hash string
 	var active bool
-	err := db.DB.QueryRow(`SELECT email, password_hash, active FROM users WHERE id = ? AND deleted_at IS NULL`, userID).
-		Scan(&currentEmail, &hash, &active)
+	err := db.DB.QueryRow(`SELECT organization_id, email, password_hash, active FROM users WHERE id = ? AND deleted_at IS NULL`, userID).
+		Scan(&orgID, &currentEmail, &hash, &active)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && !active) {
 		return Invalid("Usuario no encontrado o inactivo.")
 	}
@@ -380,10 +402,8 @@ func UpdateProfile(userID string, r UpdateProfileRequest) error {
 		}
 	}
 	if emailChanged {
-		if taken, err := emailTaken(email, userID); err != nil {
+		if err := ensureEmailAvailable(orgID, email, userID); err != nil {
 			return err
-		} else if taken {
-			return Invalid("El correo electrónico ya está registrado por otro usuario.")
 		}
 	}
 	newHash := hash
