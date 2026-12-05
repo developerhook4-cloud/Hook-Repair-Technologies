@@ -3,6 +3,7 @@
   const Hook = window.Hook;
   const { ui } = Hook;
   const esc = ui.esc;
+  const MAX_CLIENT_NAME = 150;
 
   Hook.clientForm = function (endpoint, load) {
     const CUSTOMER_TYPES = [
@@ -41,13 +42,13 @@
     ];
     const toItems = (arr, current) => (current && !arr.includes(current) ? [current, ...arr] : arr).map((v) => ({ value: v, label: v }));
 
-    const input = (label, name, value, placeholder, { required = false, small = false, type = 'text', phone = false } = {}) => {
+    const input = (label, name, value, placeholder, { required = false, small = false, type = 'text', phone = false, maxLength } = {}) => {
       const id = ui.id('client-field');
       return `
       <div class="field">
         <label for="${id}" class="${small ? 'label-small field__label--small' : 'label-normal field__label'}">${esc(label)}${required ? ' <span class="req" aria-hidden="true">*</span>' : ''}</label>
         <input id="${id}" type="${type}" name="${name}" value="${esc(value || '')}" placeholder="${esc(placeholder)}" ${phone ? 'data-phone' : ''}
-               aria-describedby="${id}-error"${required ? ' aria-required="true"' : ''}
+               aria-describedby="${id}-error"${required ? ' aria-required="true"' : ''}${maxLength ? ` maxlength="${maxLength}"` : ''}
                class="input" />
         <small id="${id}-error" data-error-for="${name}" class="label-small field__error" hidden></small>
       </div>`;
@@ -82,7 +83,7 @@
           <div class="modal-scroll" data-form>
             <div class="client-modal__cols">
               <div class="form-stack form-stack--roomy client-modal__col">
-                ${input('Nombre', 'name', c.name, 'Introduzca el nombre del cliente', { required: true })}
+                ${input('Nombre', 'name', c.name, 'Introduzca el nombre del cliente', { required: true, maxLength: MAX_CLIENT_NAME })}
                 <div class="field">
                   <span id="${phonesId}" class="label-normal field__label">Teléfonos <span class="req" aria-hidden="true">*</span></span>
                   <div data-phones role="group" aria-labelledby="${phonesId}"></div>
@@ -191,10 +192,15 @@
 
       // Si "Requiere facturar" está marcado, RFC, régimen y uso de CFDI son obligatorios.
       const invoiceError = m.el.querySelector('[data-invoice-error]');
+      const nameInput = form.querySelector('[name=name]');
+      let nameOverflow = false;
       const v = ui.validator(
         form,
         {
-          name: [ui.rules.required],
+          name: [
+            [() => !nameOverflow && nameInput.value.length <= MAX_CLIENT_NAME, `El nombre no puede pasar de ${MAX_CLIENT_NAME} caracteres.`],
+            ui.rules.required,
+          ],
           email: [ui.rules.email],
           rfc: [
             [(x, all) => !all.requiresInvoice || !!x, 'El RFC es obligatorio para facturar.'],
@@ -209,8 +215,32 @@
         const missing = invoice && (!cur.taxRegime || !cur.expenseType);
         invoiceError.hidden = !missing;
         invoiceError.textContent = missing ? 'Selecciona el régimen fiscal y el uso de CFDI.' : '';
-        save.disabled = !ok || missing || !!phoneList.error();
+        const valid = ok && !missing && !phoneList.error();
+        save.disabled = !valid;
+        return valid;
       }
+      // maxlength puede descartar la entrada sin disparar input. Avisamos antes de que eso ocurra.
+      function checkNameInsertion(event, text) {
+        if (!text || event.isComposing) return;
+        const { value, selectionStart, selectionEnd } = nameInput;
+        const length = value.length - (selectionEnd - selectionStart) + text.replace(/[\r\n]/g, '').length;
+        if (length <= MAX_CLIENT_NAME) return;
+        event.preventDefault();
+        nameOverflow = true;
+        v.touch('name');
+        validate();
+      }
+      nameInput.addEventListener('beforeinput', (event) => {
+        if (event.inputType?.startsWith('insert')) checkNameInsertion(event, event.data ?? event.dataTransfer?.getData('text/plain'));
+      });
+      nameInput.addEventListener('paste', (event) => {
+        checkNameInsertion(event, event.clipboardData?.getData('text/plain'));
+      });
+      nameInput.addEventListener('input', () => {
+        nameOverflow = false;
+        if (nameInput.value.length > MAX_CLIENT_NAME) v.touch('name');
+      });
+      if (nameInput.value.length > MAX_CLIENT_NAME) v.touch('name');
       form.addEventListener('input', validate);
       form.addEventListener('focusout', () => setTimeout(validate));
       m.el.querySelector('[name=requiresInvoice]').addEventListener('change', (e) => {
@@ -219,7 +249,8 @@
       });
       validate();
 
-      save.addEventListener('click', () =>
+      save.addEventListener('click', () => {
+        if (!validate()) return;
         ui.busy(save, async () => {
           const f = ui.formValues(form);
           const invoice = f.requiresInvoice;
@@ -256,8 +287,8 @@
           } catch (err) {
             ui.error(err, editing ? 'Error al actualizar cliente' : 'Error al crear cliente');
           }
-        })
-      );
+        });
+      });
     }
 
     return openModal;

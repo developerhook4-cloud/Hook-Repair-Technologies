@@ -57,6 +57,7 @@
   if (addBtn) addBtn.addEventListener('click', dialogs.openCreate);
   ui.dropdown(document.getElementById('productFilter'), {
     loadOptions: (q, page) => ui.productOptions(q, page, null),
+    searchPlaceholder: 'Buscar por nombre, UPC o ID',
     placeholder: 'Todos los productos', none: 'Todos los productos',
     onChange: (id) => {
       productFilter = id || '';

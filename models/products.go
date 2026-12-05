@@ -294,7 +294,8 @@ const productStockStatus = `CASE WHEN p.in_stock = 0 THEN 'Agotado'
 	WHEN p.in_stock <= p.stock_warning THEN 'Bajo Stock' ELSE 'En Stock' END`
 const productModelQuery = `FROM product_models pm JOIN device_models m ON m.id = pm.model_id AND m.deleted_at IS NULL
 	WHERE pm.product_id = p.id`
-const productModelMatch = `EXISTS (SELECT 1 ` + productModelQuery + ` AND m.name LIKE ? ESCAPE '!')`
+
+var productModelMatch = `EXISTS (SELECT 1 ` + productModelQuery + ` AND ` + listLike("m.name") + `)`
 
 type ProductFilters struct {
 	Name, Model, Status             string
@@ -314,7 +315,7 @@ func GetProducts(orgID string, opts ListOptions, filters ProductFilters) (Page[P
 	}
 	for _, filter := range []struct{ condition, value string }{
 		{"c.id = ?", filters.CategoryID}, {"b.id = ?", filters.BrandID}, {"s.id = ?", filters.SupplierID},
-		{`p.name LIKE ? ESCAPE '!'`, filterPattern(filters.Name)}, {productModelMatch, filterPattern(filters.Model)},
+		{listLike("p.name"), filterPattern(filters.Name)}, {productModelMatch, filterPattern(filters.Model)},
 		{productStockStatus + " = ?", filters.Status},
 	} {
 		if filter.value != "" {
@@ -324,7 +325,7 @@ func GetProducts(orgID string, opts ListOptions, filters ProductFilters) (Page[P
 	}
 	search := append(likeColumns("CAST(p.id AS CHAR)", "p.upc", "p.name", "c.name", "b.name", "s.name"),
 		productModelMatch, `EXISTS (SELECT 1 FROM product_serials ps WHERE ps.product_id = p.id
-		AND ps.deleted_at IS NULL AND ps.status = 'Disponible' AND ps.imei LIKE ? ESCAPE '!')`)
+		AND ps.deleted_at IS NULL AND ps.status = 'Disponible' AND `+listLike("ps.imei")+`)`)
 	out, err := readPage(opts, listSource{
 		columns: productColumns, from: from, countFrom: countFrom, where: where, search: search,
 		sorts: map[string]string{

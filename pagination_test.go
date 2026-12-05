@@ -159,6 +159,77 @@ func TestPaginationListContracts(t *testing.T) {
 	}
 }
 
+func TestPaginationAccentInsensitiveSearch(t *testing.T) {
+	s := newShop(t)
+	// Simula una instalación cuyo catálogo usa una colación que distingue acentos.
+	execPaginationFixture(t, "ALTER TABLE brands MODIFY COLUMN name VARCHAR(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL")
+	t.Cleanup(func() {
+		execPaginationFixture(t, "ALTER TABLE brands MODIFY COLUMN name VARCHAR(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL")
+	})
+
+	label := "Güemes José Ñandú"
+	category := s.create(t, "/categories", map[string]string{"name": label})
+	brand := s.create(t, "/brands", map[string]string{"name": label})
+	decomposed := s.create(t, "/brands", map[string]string{"name": "Gu\u0308emes Jose\u0301 N\u0303andu\u0301 de prueba"})
+	model := s.create(t, "/models", map[string]string{"name": label, "brandId": brand})
+	service := s.create(t, "/services", map[string]any{"name": label, "retailPrice": 1, "publicPrice": 1, "distributorPrice": 1})
+	client := s.create(t, "/clients", map[string]string{"name": label, "phone1": "6621234567"})
+	supplier := s.create(t, "/suppliers", map[string]string{"name": label, "phone1": "6621234567", "email": "p" + unique() + "@ejemplo.com"})
+	role := s.create(t, "/roles", models.SaveRoleRequest{Name: label, Permissions: []string{models.ViewInventory}})
+	user := s.create(t, "/users", map[string]string{
+		"name": label, "email": "u" + unique() + "@ejemplo.com", "password": testPassword, "roleId": role,
+	})
+	product := s.newProduct(t, map[string]any{"name": label, "brandId": brand, "modelIds": []string{model}})
+	movement := s.create(t, "/inventory/movements", map[string]any{
+		"productId": product, "type": "Entry", "quantity": 1,
+	})
+	order := s.create(t, "/purchase-orders", models.PurchaseOrderRequest{
+		SupplierID: supplier,
+		Products:   []models.PurchaseOrderProduct{{ProductID: product, Quantity: 1}},
+	})
+	receipt := s.create(t, "/goods-receipts", models.GoodsReceiptRequest{PurchaseOrderID: order, Notes: &label})
+
+	platform := s.app.login(t, seedAdminEmail, seedAdminPassword)
+	orgResponse := s.app.do(platform, http.MethodPost, "/api/organizations", map[string]string{
+		"name": label, "email": "o" + unique() + "@ejemplo.com",
+	})
+	expect(t, "crear organización", orgResponse, http.StatusCreated)
+	var organization models.Organization
+	orgResponse.decode(t, &organization)
+
+	assertItem := func(t *testing.T, cookie *http.Cookie, path, id string) {
+		t.Helper()
+		out := getPage[struct{ ID string }](t, s.app, cookie, path)
+		for _, row := range out.Items {
+			if row.ID == id {
+				return
+			}
+		}
+		t.Fatalf("%s no contiene el registro esperado %s: %+v", path, id, out)
+	}
+
+	for _, item := range []struct {
+		path string
+		id   string
+	}{
+		{"/categories", category}, {"/brands", brand}, {"/brands", decomposed},
+		{"/models", model}, {"/services", service}, {"/clients", client}, {"/suppliers", supplier},
+		{"/roles", role}, {"/users", user}, {"/products", product}, {"/products/options", product},
+		{"/inventory/movements", movement}, {"/purchase-orders", order}, {"/goods-receipts", receipt},
+	} {
+		t.Run(item.path+"/"+item.id, func(t *testing.T) {
+			for _, term := range []string{"guemes", "JOSE", "nandu", "GU\u0308EMES"} {
+				assertItem(t, s.Admin, s.path(item.path)+"?q="+url.QueryEscape(term), item.id)
+			}
+		})
+	}
+
+	for _, term := range []string{"guemes", "JOSE", "nandu"} {
+		assertItem(t, platform, "/api/organizations?q="+url.QueryEscape(term), organization.ID)
+	}
+	assertItem(t, s.Admin, s.path("/products?name=guemes&model=nandu"), product)
+}
+
 func TestPaginationScale(t *testing.T) {
 	if os.Getenv("HOOK_TEST_PAGINATION_SCALE") != "1" {
 		t.Skip("usar HOOK_TEST_PAGINATION_SCALE=1 para sembrar 20 000 productos y 100 000 movimientos")

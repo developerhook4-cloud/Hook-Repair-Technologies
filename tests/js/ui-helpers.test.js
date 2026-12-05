@@ -42,6 +42,14 @@ test('norm pasa a minúsculas y vacía null', () => {
   assert.equal(ui.norm(42), '42');
 });
 
+test('norm empareja mayúsculas y acentos de nombres, también en Unicode descompuesto', () => {
+  for (const [stored, query] of [['Güemes', 'guemes'], ['José', 'JOSE'], ['ÑANDÚ', 'nandu']]) {
+    assert.equal(ui.norm(stored), ui.norm(query));
+    assert.equal(ui.norm(stored.normalize('NFD')), ui.norm(query));
+  }
+  assert.equal(ui.norm('ÁÉÍÓÚ Ü Ñ - 42'), 'aeiou u n - 42');
+});
+
 test('icon arma el ícono de Font Awesome con su clase extra', () => {
   assert.equal(ui.icon('pen'), '<i class="fa-solid fa-pen " aria-hidden="true"></i>');
   assert.match(ui.icon('pen', 'x'), /fa-pen x"/);

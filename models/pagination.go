@@ -44,9 +44,18 @@ func likePattern(query string) string {
 	return "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(query) + "%"
 }
 
+func listLike(column string) string {
+	// LIKE compara carácter por carácter. Quitar las marcas separadas también
+	// permite encontrar texto descompuesto, como una u seguida de diéresis.
+	withoutDiacritics := func(expr string) string {
+		return `REGEXP_REPLACE(CONVERT(` + expr + ` USING utf8mb4), '[[:Diacritic:]]', '')`
+	}
+	return withoutDiacritics(column) + " LIKE " + withoutDiacritics("?") + ` COLLATE utf8mb4_0900_ai_ci ESCAPE '!'`
+}
+
 func likeColumns(columns ...string) []string {
 	for i, column := range columns {
-		columns[i] = column + ` LIKE ? ESCAPE '!'`
+		columns[i] = listLike(column)
 	}
 	return columns
 }

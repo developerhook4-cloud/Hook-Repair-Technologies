@@ -35,7 +35,7 @@
   <button type="button" class="inv-stat is-danger" data-status="agotado"><small>Agotados</small><strong id="stOut">0</strong><span>Ver ›</span></button>
 </div>
 {{template "settings-card-start" .}}
-  {{template "inventory-toolbar" dict "Title" "Gestionar productos" "Placeholder" "Buscar por ID, nombre, UPC..." "Filters" true "Export" "Exportar" "Button" (and (.Can "Inventory.Update") "Crear producto")}}
+  {{template "inventory-toolbar" dict "Title" "Gestionar productos" "Placeholder" "Buscar por ID, UPC, nombre, categoría, marca, modelo, proveedor o IMEI" "Filters" true "Export" "Exportar" "Button" (and (.Can "Inventory.Update") "Crear producto")}}
   <div id="table"></div>
   <div id="pager"></div>
 {{template "settings-card-end" .}}
@@ -43,7 +43,7 @@
 
 {{define "inventory-movements"}}{{template "layout-start" .}}
 {{template "settings-card-start" .}}
-  {{template "inventory-toolbar" dict "Title" "Movimientos de inventario" "Placeholder" "Buscar por producto, tipo, motivo..." "ProductFilter" true "Export" "Exportar" "Button" (and (.Can "Inventory.Update") "Nuevo movimiento")}}
+  {{template "inventory-toolbar" dict "Title" "Movimientos de inventario" "Placeholder" "Buscar por producto, tipo, motivo o fecha" "ProductFilter" true "Export" "Exportar" "Button" (and (.Can "Inventory.Update") "Nuevo movimiento")}}
   <div id="table"></div>
   <div id="pager"></div>
 {{template "settings-card-end" .}}
