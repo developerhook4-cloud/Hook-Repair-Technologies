@@ -119,16 +119,19 @@
     }
     return catalogs.get(path);
   };
+  // Tras un cambio exitoso se descartan los catálogos cacheados cuya ruta es la
+  // del cambio o un prefijo de ella (/api/7/brands para /api/7/brands/1/status).
   async function mutateCatalog(method, path, body) {
     const result = await Hook.api(method, path, body);
-    const collection = method === 'POST' ? path : path.slice(0, path.lastIndexOf('/'));
-    catalogs.delete(collection);
+    for (const collection of [...catalogs.keys()]) {
+      if (path === collection || path.startsWith(collection + '/')) catalogs.delete(collection);
+    }
     return result;
   }
   Hook.post = (path, body) => mutateCatalog('POST', path, body === undefined ? {} : body);
   Hook.put = (path, body) => mutateCatalog('PUT', path, body);
-  Hook.patch = (path, body) => Hook.api('PATCH', path, body);
-  Hook.del = (path) => Hook.api('DELETE', path);
+  Hook.patch = (path, body) => mutateCatalog('PATCH', path, body);
+  Hook.del = (path) => mutateCatalog('DELETE', path);
 
   /** Cerrar sesión y volver al login. */
   Hook.logout = async function () {
