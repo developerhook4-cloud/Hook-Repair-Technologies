@@ -82,16 +82,22 @@ func settingsMenu() []SidebarItem {
 	}
 }
 
+const (
+	InventoryReceiptsTitle = "Recepciones de mercancía"
+	InventoryReturnsTitle  = "Devoluciones"
+	InventoryBundlesTitle  = "Paquetes"
+)
+
 // inventoryMenu — menú lateral de Inventario.
 func inventoryMenu() []SidebarItem {
 	return []SidebarItem{
 		{Label: "Productos", Icon: "box-open", Route: "/inventory/products"},
 		{Label: "Movimientos", Icon: "left-right", Route: "/inventory/movements"},
 		{Label: "Órdenes de compra", Icon: "cart-shopping", Route: "/inventory/purchase-orders"},
-		{Label: "GRN", Icon: "file-invoice", Route: "/inventory/grn"},
-		{Label: "RMA", Icon: "handshake", Route: "/inventory/rma"},
+		{Label: InventoryReceiptsTitle, Icon: "file-invoice", Route: "/inventory/grn"},
+		{Label: InventoryReturnsTitle, Icon: "handshake", Route: "/inventory/rma"},
 		{Label: "Órdenes especiales", Icon: "star", Route: "/inventory/special-orders"},
-		{Label: "Bundles", Icon: "layer-group", Route: "/inventory/bundles"},
+		{Label: InventoryBundlesTitle, Icon: "layer-group", Route: "/inventory/bundles"},
 		{Label: "Conteo de inventario", Icon: "clipboard-list", Route: "/inventory/stock-count"},
 	}
 }

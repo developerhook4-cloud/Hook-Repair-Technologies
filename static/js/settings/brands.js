@@ -16,7 +16,6 @@
       empty: 'No se encontraron marcas.',
       deleteTitle: 'Eliminar marca',
       deleteQuestion: '¿Está seguro de que desea eliminar la marca',
-      deleted: 'Marca eliminada.',
       deletePreviewError: 'No se pudo consultar cuántos modelos se eliminarán.',
     },
     deletion: {
@@ -70,7 +69,7 @@
           if (editing) await Hook.put(`${endpoint}/${brand.id}`, { name: name.value.trim() });
           else await Hook.post(endpoint, { name: name.value.trim() });
           m.close();
-          ui.toast('Cambios guardados');
+          ui.toastSaved(editing);
           load();
         } catch (err) {
           ui.error(err, editing ? 'Error al actualizar marca' : 'Error al crear marca');

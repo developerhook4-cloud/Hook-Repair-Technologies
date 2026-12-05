@@ -23,7 +23,6 @@
       empty: 'No se encontraron roles.',
       deleteTitle: 'Eliminar rol',
       deleteQuestion: '¿Está seguro de que desea eliminar el rol',
-      deleted: 'Rol eliminado',
     },
     search: document.getElementById('searchRoles'),
     deletion: {

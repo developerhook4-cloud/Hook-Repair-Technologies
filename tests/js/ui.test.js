@@ -69,7 +69,11 @@ test('crudPage exporta con los filtros y confirma el borrado con el impacto del 
   await confirm.onConfirm();
   assert.equal(requests.at(-3), '/api/1/brands/3?modelCount=2');
   assert.equal(requests.at(-2).page, 1);
-  assert.equal(requests.at(-1), 'Cambios guardados');
+  assert.equal(requests.at(-1), 'Registro eliminado');
+
+  ui.toastSaved(false);
+  ui.toastSaved(true);
+  assert.deepEqual(requests.slice(-2), ['Registro creado', 'Cambios guardados']);
 });
 
 test('muestra la acción para reactivar un catálogo a quien puede cambiar su estado', () => {

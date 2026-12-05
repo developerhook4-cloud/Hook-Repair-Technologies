@@ -10,22 +10,24 @@ import (
 	"time"
 
 	_ "github.com/go-sql-driver/mysql"
+
+	"hook-repair/env"
 )
 
 // DB es la conexión global a MySQL. Se inicializa con Connect() en main.go.
 var DB *sql.DB
 
-// Connect abre la conexión a MySQL usando las variables de entorno de Railway.
-// Soporta dos formas, según cómo las tengas copiadas desde Railway:
+// Connect abre la conexión a MySQL con una URL o variables de entorno:
 //  1. MYSQL_URL="mysql://usuario:password@host:puerto/nombre_db"
 //  2. Variables sueltas: MYSQLHOST, MYSQLPORT, MYSQLUSER, MYSQLPASSWORD, MYSQLDATABASE
 func Connect() {
+	environment := env.Name()
 	conn, err := openPool(buildDSN())
 	if err != nil {
-		log.Fatalf("No se pudo conectar a MySQL (Railway): %v", err)
+		log.Fatalf("No se pudo conectar a MySQL (entorno: %s): %v", environment, err)
 	}
 	DB = conn
-	log.Println("Conectado a MySQL (Railway) correctamente.")
+	log.Printf("Conectado a MySQL correctamente (entorno: %s).", environment)
 }
 
 func openPool(dsn string) (*sql.DB, error) {
