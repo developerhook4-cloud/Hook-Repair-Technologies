@@ -560,8 +560,8 @@ type receiptLine struct {
 func planReceipt(lines []receiptOrderLine, requests []GoodsReceiptLineRequest) ([]receiptLine, error) {
 	known := make(map[string]bool, len(lines))
 	for _, line := range lines {
-		if requests == nil && line.serialized && line.qty-line.received > 0 {
-			return nil, Invalid("%s es serializado: captura los IMEI de cada pieza para recibirlo.", line.productName)
+		if pending := line.qty - line.received; requests == nil && line.serialized && pending > 0 {
+			return nil, Invalid("%s es un producto serializado. Captura %s para recibirlo.", line.productName, serialCount(pending))
 		}
 		known[line.id] = true
 	}

@@ -17,7 +17,6 @@
       empty: 'No se encontraron clientes.',
       deleteTitle: 'Eliminar cliente',
       deleteQuestion: '¿Está seguro de que desea eliminar al cliente',
-      deleted: 'Cliente eliminado',
     },
     deletion: { toastBeforeReload: true },
     pagination: { layout: 'center' },

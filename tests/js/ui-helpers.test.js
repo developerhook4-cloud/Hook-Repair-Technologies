@@ -183,8 +183,14 @@ test('date y dateTime devuelven vacío sin valor y el texto original si no es fe
   assert.equal(ui.date('no-es-fecha'), 'no-es-fecha');
   assert.equal(ui.dateTime(undefined), '');
   assert.equal(ui.dateTime('tampoco'), 'tampoco');
-  assert.match(ui.date('2026-11-04T12:00:00Z'), /2026/);
+  assert.equal(ui.date('2026-11-04T12:00:00'), '04/11/2026');
+  assert.equal(ui.date(new Date(2026, 0, 2, 12)), '02/01/2026');
   assert.match(ui.dateTime('2026-11-04T12:00:00Z'), /2026/);
+});
+
+test('usa singular y plural al pedir IMEI o números de serie', () => {
+  assert.equal(ui.serialCount(1), '1 IMEI o número de serie');
+  assert.equal(ui.serialCount(2), '2 IMEI o números de serie');
 });
 
 test('formValues lee los campos con name: texto, casillas y números', () => {

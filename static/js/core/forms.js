@@ -83,6 +83,10 @@
         if (onChange) onChange(valid);
         return valid;
       },
+      touch(name) {
+        touched[name] = true;
+        api.validate();
+      },
       reset() {
         Object.keys(touched).forEach((k) => delete touched[k]);
         api.validate();
@@ -91,8 +95,7 @@
     form.addEventListener('input', () => api.validate());
     form.addEventListener('focusout', (e) => {
       if (e.target.name && rules[e.target.name]) {
-        touched[e.target.name] = true;
-        api.validate();
+        api.touch(e.target.name);
       }
     });
     return api;

@@ -62,6 +62,10 @@
     toastTimer = setTimeout(() => t.classList.remove('is-visible'), type === 'error' ? 4500 : 3000);
   };
 
+  ui.toastSaved = (editing) => ui.toast(editing ? 'Cambios guardados' : 'Registro creado');
+
+  ui.serialCount = (quantity) => `${quantity} IMEI o ${quantity === 1 ? 'número de serie' : 'números de serie'}`;
+
   /** Muestra el error de una llamada a la API. */
   ui.error = function (err, fallback = 'Ocurrió un error.') {
     console.error(err);
@@ -98,12 +102,14 @@
     }, 0);
   };
 
-  /** Fecha ISO → "04 nov 2026" (zona local). */
-  ui.date = function (iso) {
-    if (!iso) return '';
-    const d = new Date(iso);
-    if (isNaN(d)) return String(iso);
-    return d.toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' });
+  /** Fecha → "04/11/2026" (zona local). */
+  ui.date = function (value) {
+    if (!value) return '';
+    const date = new Date(value);
+    if (isNaN(date)) return String(value);
+    const day = String(date.getDate()).padStart(2, '0');
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    return `${day}/${month}/${String(date.getFullYear()).padStart(4, '0')}`;
   };
 
   /** Fecha y hora ISO → "04 nov 2026, 14:30". */
