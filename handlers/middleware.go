@@ -53,7 +53,7 @@ func SecurityHeaders() gin.HandlerFunc {
 // X-Forwarded-Host. Vacía (nil) = no se confía en nadie: gin usa la IP de la
 // conexión (RemoteIP) y nadie puede falsear su IP con X-Forwarded-For (KAN-155).
 // Detrás de Railway hay que configurarla o todos los clientes compartirán la IP
-// del proxy; LOG_PROXY_DEBUG=1 ayuda a descubrir qué IP llega.
+// del proxy.
 var TrustedProxies = parseTrustedProxies(os.Getenv("TRUSTED_PROXIES"))
 
 func init() {
@@ -114,20 +114,6 @@ func netsContain(nets []*net.IPNet, ip net.IP) bool {
 }
 
 var trustedNets = sync.OnceValue(func() []*net.IPNet { return netsFrom(TrustedProxies) })
-
-// ProxyDebug — diagnóstico temporal: con LOG_PROXY_DEBUG=1 anota en el log, una
-// vez por petición a /health, la IP de la conexión y los encabezados
-// X-Forwarded-For y X-Real-IP, para saber qué rango poner en TRUSTED_PROXIES.
-// Sin la variable no hace nada. Hay que quitarlo cuando ya esté configurado.
-func ProxyDebug() gin.HandlerFunc {
-	on := os.Getenv("LOG_PROXY_DEBUG") == "1"
-	return func(c *gin.Context) {
-		if on && c.Request.URL.Path == "/health" {
-			log.Printf("proxy-debug: RemoteIP=%s X-Forwarded-For=%q X-Real-IP=%q", c.RemoteIP(), c.GetHeader("X-Forwarded-For"), c.GetHeader("X-Real-IP"))
-		}
-		c.Next()
-	}
-}
 
 // fromTrustedProxy dice si la conexión directa viene de un proxy de confianza.
 func fromTrustedProxy(c *gin.Context) bool {
