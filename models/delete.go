@@ -46,7 +46,9 @@ func deleteCatalogRecord(kind, orgID, id string, expectedModelCount *int64) erro
 		if err != nil {
 			return err
 		}
-		if n, _ := res.RowsAffected(); n == 0 {
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n == 0 {
 			return ErrNotFound
 		}
 		// El UPDATE mantiene bloqueada la fila mientras se revisan sus órdenes.

@@ -326,11 +326,18 @@ func EnsureDefaultRoles() {
 	ids := []string{}
 	for rows.Next() {
 		var id string
-		if rows.Scan(&id) == nil {
-			ids = append(ids, id)
+		if err := rows.Scan(&id); err != nil {
+			log.Printf("Leer organización para los roles por defecto: %v", err)
+			continue
 		}
+		ids = append(ids, id)
 	}
-	rows.Close()
+	if err := rows.Err(); err != nil {
+		log.Printf("Listar organizaciones para los roles por defecto: %v", err)
+	}
+	if err := rows.Close(); err != nil {
+		log.Printf("Cerrar consulta de organizaciones para los roles por defecto: %v", err)
+	}
 	for _, id := range ids {
 		if err := withTx(func(tx *sql.Tx) error { return registerDefaultRoles(tx, id) }); err != nil {
 			log.Printf("Roles por defecto (organización %s): %v", id, err)

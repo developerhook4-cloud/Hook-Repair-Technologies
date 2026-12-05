@@ -153,15 +153,18 @@ func setupRouter() *gin.Engine {
 		gin.SetMode(gin.ReleaseMode)
 	}
 	router := gin.New()
-	router.Use(gin.Logger(), gin.Recovery(), h.BodyLimit(h.MaxBodyBytes))
+	router.Use(gin.Logger(), gin.CustomRecovery(h.RecoverRequest), h.BodyLimit(h.MaxBodyBytes))
 	// Railway (y cualquier proxy) termina el HTTPS y reenvía la IP original.
-	_ = router.SetTrustedProxies(h.TrustedProxies)
+	if err := router.SetTrustedProxies(h.TrustedProxies); err != nil {
+		log.Printf("Configuración de proxies de confianza: %v", err)
+	}
 	// SameOrigin (anti-CSRF) va antes de LoadUser: rechaza sin tocar la base.
 	router.Use(h.SecurityHeaders(), h.SameOrigin())
 
 	router.SetHTMLTemplate(loadTemplates())
 	// gzip solo para /static y /api; los formatos ya comprimidos se excluyen.
 	compress := gzip.Gzip(gzip.DefaultCompression,
+		gzip.WithExcludedPaths([]string{"/api/auth/logout"}),
 		gzip.WithExcludedExtensions([]string{".woff", ".woff2", ".png", ".jpg", ".jpeg", ".webp", ".ico"}))
 	router.Group("/static", h.StaticCache(), compress).Static("/", "./static")
 	router.StaticFile("/favicon.ico", "./static/img/favicon.ico")
@@ -177,9 +180,9 @@ func setupRouter() *gin.Engine {
 	registerOrganizationAPI(api)
 	registerTenantAPI(api)
 
-	router.NoRoute(func(c *gin.Context) {
-		if strings.HasPrefix(c.Request.URL.Path, "/api/") {
-			c.JSON(http.StatusNotFound, gin.H{"title": "Not found", "status": 404, "detail": "La ruta no existe."})
+	notFound := func(c *gin.Context) {
+		if h.IsAPIPath(c.Request.URL.Path) {
+			h.APINotFound(c)
 			return
 		}
 		// Un archivo estático que no existe es un 404, no una redirección al inicio.
@@ -188,6 +191,15 @@ func setupRouter() *gin.Engine {
 			return
 		}
 		c.Redirect(http.StatusFound, "/")
+	}
+	router.NoRoute(notFound)
+	router.HandleMethodNotAllowed = true
+	router.NoMethod(func(c *gin.Context) {
+		if h.IsAPIPath(c.Request.URL.Path) {
+			h.APIMethodNotAllowed(c)
+			return
+		}
+		notFound(c)
 	})
 
 	return router
@@ -263,13 +275,15 @@ func registerSettingsPages(pages *gin.RouterGroup) {
 }
 
 func registerAuthAPI(sessionRoutes *gin.RouterGroup, compress gin.HandlerFunc) *gin.RouterGroup {
-	authAPI := sessionRoutes.Group("/api/auth", compress)
+	// Recuperar el error antes de que gzip cierre su escritor y envíe los encabezados.
+	recoverAPI := gin.CustomRecovery(h.RecoverRequest)
+	authAPI := sessionRoutes.Group("/api/auth", compress, recoverAPI)
 	authAPI.POST("/login", h.Login)
 	authAPI.POST("/logout", h.Logout)
 	authAPI.GET("/me", h.Me)
 	authAPI.POST("/refresh-token", h.Me) // compatibilidad con el frontend anterior
 
-	api := sessionRoutes.Group("/api", compress, h.RequireAPIAuth())
+	api := sessionRoutes.Group("/api", compress, recoverAPI, h.RequireAPIAuth())
 
 	// Catálogo de códigos postales (KAN-102): global, solo pide sesión.
 	api.GET("/postal-codes/:cp", h.GetPostalCode)

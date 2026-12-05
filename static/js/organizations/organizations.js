@@ -271,14 +271,23 @@
           active: editing ? o.active : true,
         };
         try {
-          if (editing) selected = await Hook.put(`${endpoint}/${o.id}`, payload);
+          if (editing) await Hook.put(`${endpoint}/${o.id}`, payload);
           else await Hook.post(endpoint, payload);
           m.close();
           ui.toast('Cambios guardados');
-          load();
         } catch (err) {
           ui.error(err, editing ? 'Error al actualizar organización' : 'Error al crear organización');
+          return;
         }
+        if (editing) {
+          try {
+            const updated = await Hook.get(`${endpoint}/${o.id}`);
+            if (selected?.id === updated.id) selected = updated;
+          } catch (err) {
+            ui.error(err, 'No se pudo recargar la organización actualizada.');
+          }
+        }
+        load();
       });
     });
   }

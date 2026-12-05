@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"html/template"
+	"log"
 	"net/http"
 	"strings"
 
@@ -131,7 +132,11 @@ func sessionJSON(u *models.SessionUser) template.JS {
 	if u == nil {
 		return template.JS("null")
 	}
-	b, _ := json.Marshal(gin.H{"user": u})
+	b, err := json.Marshal(gin.H{"user": u})
+	if err != nil {
+		log.Printf("Preparar sesión para la página: %v", err)
+		return template.JS("null")
+	}
 	return template.JS(b)
 }
 

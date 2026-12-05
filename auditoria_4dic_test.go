@@ -48,6 +48,8 @@ func TestPutUsuarioCambiaNombreYEstadoEnUnSoloPaso(t *testing.T) {
 		t.Errorf("nombre = %q", got)
 	}
 	expect(t, "sesión del desactivado", resp{Code: s.app.meStatus(c)}, http.StatusUnauthorized)
+	r = s.app.do(s.Admin, "GET", s.path("/users/"+id), nil)
+	expect(t, "leer usuario actualizado", r, http.StatusOK)
 	var u models.User
 	r.decode(t, &u)
 	if u.Active {

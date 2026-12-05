@@ -34,15 +34,27 @@
       badge.textContent = n;
     }
 
-    async function withCatalogs(open) {
+    async function withCatalogs(open, { includeModels = true } = {}) {
+      let forbidden;
+      const catalog = (name) => Hook.activeCatalog(Hook.org(name), {
+        onForbidden: (err) => { forbidden ||= err; },
+      });
+      let catalogs;
       try {
         const [categories, brands, models, suppliers] = await Promise.all([
-          Hook.activeCatalog(Hook.org('categories')),
-          Hook.activeCatalog(Hook.org('brands')),
-          Hook.activeCatalog(Hook.org('models')),
-          Hook.activeCatalog(Hook.org('suppliers')),
+          catalog('categories'),
+          catalog('brands'),
+          includeModels ? catalog('models') : [],
+          catalog('suppliers'),
         ]);
-        await open({ categories, brands, models, suppliers });
+        catalogs = { categories, brands, models, suppliers };
+      } catch (err) {
+        ui.error(new Error(`No se pudieron cargar los catálogos de productos. ${err.message}`, { cause: err }));
+        return;
+      }
+      if (forbidden) ui.error(new Error('No tienes permiso para consultar algunos catálogos de productos.', { cause: forbidden }));
+      try {
+        await open(catalogs);
       } catch (err) {
         ui.error(err, 'No se pudo abrir el formulario de productos.');
       }
@@ -163,7 +175,7 @@
           state.refresh();
         })
       );
-      document.getElementById('filterBtn').addEventListener('click', () => withCatalogs((catalogs) => openFilters(catalogs, page)));
+      document.getElementById('filterBtn').addEventListener('click', () => withCatalogs((catalogs) => openFilters(catalogs, page), { includeModels: false }));
     }
 
     const openCreate = (load) => withCatalogs((catalogs) => openModal(null, catalogs, load));

@@ -26,9 +26,8 @@ func HashPassword(plain string) (string, error) {
 
 // dummyHash — hash bcrypt ficticio (mismo costo que los reales), calculado una
 // sola vez, para igualar tiempos de Authenticate cuando el usuario no existe.
-var dummyHash = sync.OnceValue(func() string {
-	h, _ := HashPassword("hook-repair-dummy-password")
-	return h
+var dummyHash = sync.OnceValues(func() (string, error) {
+	return HashPassword("hook-repair-dummy-password")
 })
 
 // CheckPassword compara la contraseña con el hash.
@@ -339,7 +338,9 @@ func setUserActiveLocked(tx *sql.Tx, orgID, userID string, active bool) error {
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
 		return ErrNotFound
 	}
 	return nil
@@ -545,7 +546,11 @@ func Authenticate(email, password string) (*SessionUser, error) {
 			// Email inexistente o usuario inactivo: se hace igual una comparación
 			// bcrypt para que la respuesta tarde lo mismo (evita enumerar correos
 			// midiendo el tiempo).
-			bcrypt.CompareHashAndPassword([]byte(dummyHash()), []byte(password))
+			dummy, hashErr := dummyHash()
+			if hashErr != nil {
+				return nil, hashErr
+			}
+			CheckPassword(password, dummy)
 		}
 		return nil, err
 	}

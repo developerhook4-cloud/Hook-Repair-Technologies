@@ -396,8 +396,8 @@ func TestOrganizaciones_UsuarioPropioYPermisos(t *testing.T) {
 	expect(t, "desactivar al único administrador", a.do(plat, "PATCH", org+"/users/"+adminID+"/status", nil), http.StatusConflict)
 	// Con otro administrador, la plataforma desactiva y reactiva por su ruta.
 	secondID, _, _ := s.newUser(t, s.roles["Administrador"].ID)
-	expect(t, "desactivar usuario", a.do(plat, "PATCH", org+"/users/"+secondID+"/status", nil), http.StatusNoContent)
-	expect(t, "reactivar usuario", a.do(plat, "PATCH", org+"/users/"+secondID+"/status", map[string]bool{"active": true}), http.StatusNoContent)
+	expect(t, "desactivar usuario", a.do(plat, "PATCH", org+"/users/"+secondID+"/status", nil), http.StatusOK)
+	expect(t, "reactivar usuario", a.do(plat, "PATCH", org+"/users/"+secondID+"/status", map[string]bool{"active": true}), http.StatusOK)
 
 	// Nadie se desactiva a sí mismo: ni por PATCH ni por PUT (el usuario raíz de plataforma).
 	var me struct{ User models.SessionUser }

@@ -69,7 +69,7 @@ func TestPUTOrgUserActiveSinOrganizationsDeleteDa403(t *testing.T) {
 		t.Error("el usuario no debía desactivarse")
 	}
 	expect(t, "PUT org user sin cambiar active",
-		a.do(editor, "PUT", path, map[string]any{"name": "X", "email": email}), http.StatusNoContent)
+		a.do(editor, "PUT", path, map[string]any{"name": "X", "email": email}), http.StatusOK)
 }
 
 // ── ids canónicos ──────────────────────────────────────────────────────
