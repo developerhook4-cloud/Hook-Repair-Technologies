@@ -26,7 +26,7 @@
           </div>
           <div class="modal-footer modal-footer--soft">
             <button type="button" data-close class="btn btn--muted">Cancelar</button>
-            <button type="button" data-save class="btn btn--primary">Guardar cambios</button>
+            <button type="button" data-save class="btn btn--primary">${editing ? 'Guardar cambios' : 'Crear proveedor'}</button>
           </div>
         </div>`);
       const form = m.el.querySelector('[data-form]');
@@ -72,7 +72,7 @@
               await Hook.post(endpoint, payload);
             }
             m.close();
-            ui.toast('Cambios guardados');
+            ui.toastSaved(editing);
             load();
           } catch (err) {
             ui.error(err, editing ? 'Error al actualizar proveedor' : 'Error al crear proveedor');

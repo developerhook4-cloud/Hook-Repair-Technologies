@@ -324,8 +324,19 @@ func TestSerializados_StockCeroNoGuardaIMEI(t *testing.T) {
 	imei := "IMEI" + unique()
 	expect(t, "stock 0 con 1 IMEI", a.do(s.Admin, "POST", s.path("/products"),
 		s.productBody(t, map[string]any{"isSerialized": true, "inStock": 0, "serialNumbers": []string{imei}})), http.StatusBadRequest)
-	expect(t, "stock 2 con 1 IMEI", a.do(s.Admin, "POST", s.path("/products"),
-		s.productBody(t, map[string]any{"isSerialized": true, "inStock": 2, "serialNumbers": []string{imei}})), http.StatusBadRequest)
+	for _, tc := range []struct {
+		stock int
+		want  string
+	}{
+		{1, "Captura 1 IMEI o número de serie para el stock inicial"},
+		{2, "Captura 2 IMEI o números de serie para el stock inicial"},
+	} {
+		r := a.do(s.Admin, "POST", s.path("/products"), s.productBody(t, map[string]any{"isSerialized": true, "inStock": tc.stock}))
+		detail := checkProblem(t, r, http.StatusBadRequest, "Solicitud inválida")
+		if !strings.Contains(detail, tc.want) {
+			t.Errorf("stock %d: detalle = %q, falta %q", tc.stock, detail, tc.want)
+		}
+	}
 	// Stock 0 sin IMEI y stock 2 con 2 IMEI sí.
 	pid := s.newProduct(t, map[string]any{"isSerialized": true, "inStock": 0})
 	if p := s.getProduct(t, pid); len(p.SerialNumbers) != 0 || p.InStock != 0 {
@@ -334,6 +345,25 @@ func TestSerializados_StockCeroNoGuardaIMEI(t *testing.T) {
 	pid = s.newProduct(t, map[string]any{"isSerialized": true, "inStock": 2, "serialNumbers": []string{imei, imei + "b"}})
 	if p := s.getProduct(t, pid); len(p.SerialNumbers) != 2 || p.InStock != 2 {
 		t.Errorf("producto serializado con stock 2: %+v", p)
+	}
+}
+
+func TestValidaciones_TextosDeProducto(t *testing.T) {
+	s := newShop(t)
+	for _, tc := range []struct {
+		field string
+		value any
+		want  string
+	}{
+		{"stockWarning", -1, "El stock mínimo debe ser 0 o mayor."},
+		{"minimumReorderPoint", -1, "El punto de reorden debe ser 0 o mayor."},
+		{"imageUrl", "ftp://ejemplo.com/imagen.jpg", "La URL de la imagen no es válida."},
+	} {
+		r := s.app.do(s.Admin, "POST", s.path("/products"), s.productBody(t, map[string]any{tc.field: tc.value}))
+		detail := checkProblem(t, r, http.StatusBadRequest, "Solicitud inválida")
+		if !strings.HasPrefix(detail, tc.want) {
+			t.Errorf("%s: detalle = %q, se esperaba que empezara con %q", tc.field, detail, tc.want)
+		}
 	}
 }
 

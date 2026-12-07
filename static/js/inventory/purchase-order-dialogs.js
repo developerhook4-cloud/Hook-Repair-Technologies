@@ -31,7 +31,7 @@
 
     function showCreate(suppliers) {
       const order = { supplierId: null, lines: [], status: 'Pending', paymentStatus: 'Unpaid' };
-      const today = new Date().toLocaleDateString('en-CA');
+      const today = ui.date(new Date());
       const m = ui.modal(`
         <div class="modal-card modal-card--full modal-card--clip">
           <div class="modal-top modal-top--bordered">
@@ -50,7 +50,7 @@
                   <div id="ddSupplier"></div>
                 </div>
                 <div class="form-grid form-grid--2-always">
-                  ${ui.field({ label: 'Fecha', name: 'date', type: 'date', value: today, readonly: true })}
+                  ${ui.field({ label: 'Fecha', name: 'date', value: today, readonly: true })}
                   ${ui.field({ label: 'Usuario', name: 'user', value: (Hook.user && Hook.user.name) || '', readonly: true })}
                 </div>
                 <div class="form-grid form-grid--2-always">
@@ -76,7 +76,7 @@
           </div>
           <div class="modal-footer modal-footer--soft">
             <button type="button" data-close class="btn btn--muted">Cancelar</button>
-            <button type="button" data-save disabled class="btn btn--primary">Guardar orden</button>
+            <button type="button" data-save disabled class="btn btn--primary">Crear orden de compra</button>
           </div>
         </div>`);
 
@@ -190,6 +190,7 @@
         if (!e.target.closest('[data-quick-add="supplier"]')) return;
         ui.quickAdd({
           title: 'Nuevo proveedor',
+          createLabel: 'Crear proveedor',
           fields: [
             { name: 'name', label: 'Nombre', placeholder: 'Ej. Tech Source', required: true },
             { name: 'phone1', label: 'Teléfono', placeholder: '662 481 9204', required: true, phone: true },
@@ -217,7 +218,7 @@
               products: order.lines.map((l) => ({ productId: l.productId, quantity: l.quantity })),
             });
             m.close();
-            ui.toast('Cambios guardados');
+            ui.toastSaved(false);
             load();
           } catch (err) {
             ui.error(err, 'Error al crear la orden de compra');
@@ -256,7 +257,7 @@
                 ? `<div class="receipt__status">
                      ${ui.ddField({ label: 'Estado del pago', id: 'ddEditPay' })}
                      ${ui.ddField({ label: 'Estado de la orden', id: 'ddEditStatus' })}
-                     <button type="button" data-save-status disabled class="btn btn--primary">Guardar estado</button>
+                     <button type="button" data-save-status disabled class="btn btn--primary">Guardar cambios</button>
                    </div>`
                 : ''
             }
@@ -345,7 +346,7 @@
               try {
                 await Hook.post(Hook.org('goods-receipts'), { purchaseOrderId: order.id, lines: null, notes: null });
                 m.close();
-                ui.toast('Recepción registrada');
+                ui.toastSaved(false);
                 load();
               } catch (err) {
                 ui.error(err, 'No se pudo registrar la recepción.');
@@ -363,19 +364,19 @@
       const m = ui.modal(`
         <div class="modal-card modal-card--lg modal-card--clip">
           <div class="modal-body">
-            ${ui.modalHeader('Recibir mercancía: captura los IMEI')}
-            <p class="body-normal">Cada pieza serializada necesita su IMEI / serie. Se recibe todo lo pendiente de la orden.</p>
+            ${ui.modalHeader('Recibir mercancía')}
+            <p class="body-normal">Captura un IMEI o número de serie por cada pieza serializada. Se recibe todo lo pendiente de la orden.</p>
             <div data-serial-lines class="modal-scroll modal-scroll--stack">
               ${serialLines
                 .map(
                   (l) => `<div class="serial-box">
-                    <p class="label-small serial-box__title">${esc(l.productName)}: ${l.pendingQuantity} IMEI / Series</p>
+                    <p class="label-small serial-box__title">${esc(l.productName)}: ${ui.serialCount(l.pendingQuantity)}</p>
                     <div class="serial-box__grid serial-box__grid--inputs">
                       ${entered[l.id]
                         .map(
                           (_, i) => `<div class="serial-box__unit">
                             <label class="label-small detail-label">Unidad ${i + 1}</label>
-                            <input type="text" data-line="${esc(l.id)}" data-i="${i}" maxlength="100" placeholder="IMEI o Serie" class="body-small serial-box__input" />
+                            <input type="text" data-line="${esc(l.id)}" data-i="${i}" maxlength="100" placeholder="IMEI o número de serie" class="body-small serial-box__input" />
                           </div>`
                         )
                         .join('')}
@@ -388,7 +389,7 @@
           </div>
           <div class="modal-footer modal-footer--soft">
             <button type="button" data-close class="btn btn--muted">Cancelar</button>
-            <button type="button" data-confirm-receive disabled class="btn btn--success">${ui.icon('box-open')} Registrar recepción</button>
+            <button type="button" data-confirm-receive disabled class="btn btn--success">${ui.icon('box-open')} Crear recepción</button>
           </div>
         </div>`, { layer: 'top' });
       const confirm = m.el.querySelector('[data-confirm-receive]');
@@ -422,7 +423,7 @@
             await Hook.post(Hook.org('goods-receipts'), { purchaseOrderId: order.id, lines, notes: null });
             m.close();
             detailModal.close();
-            ui.toast('Recepción registrada');
+            ui.toastSaved(false);
             load();
           } catch (err) {
             ui.error(err, 'No se pudo registrar la recepción.');

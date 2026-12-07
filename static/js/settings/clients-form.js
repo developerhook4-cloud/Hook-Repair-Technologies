@@ -244,7 +244,7 @@
               await Hook.post(endpoint, payload);
             }
             m.close();
-            ui.toast('Cambios guardados');
+            ui.toastSaved(editing);
             load();
           } catch (err) {
             ui.error(err, editing ? 'Error al actualizar cliente' : 'Error al crear cliente');

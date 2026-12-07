@@ -12,7 +12,7 @@
     inprogress: ['En progreso', 'po-status--progress'],
     receivedpartially: ['Recibido parcialmente', 'po-status--partial'],
     received: ['Recibido', 'po-status--received'],
-    inrma: ['En RMA', 'po-status--rma'],
+    inrma: ['En devolución', 'po-status--rma'],
     canceled: ['Cancelado', 'po-status--canceled'],
     cancelled: ['Cancelado', 'po-status--canceled'],
   };

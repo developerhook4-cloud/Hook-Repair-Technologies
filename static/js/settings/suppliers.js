@@ -13,7 +13,6 @@
       empty: 'No se encontraron proveedores.',
       deleteTitle: 'Eliminar proveedor',
       deleteQuestion: '¿Está seguro de que desea eliminar el proveedor',
-      deleted: 'Proveedor eliminado',
     },
     deletion: { toastBeforeReload: true },
     pagination: { layout: 'center' },

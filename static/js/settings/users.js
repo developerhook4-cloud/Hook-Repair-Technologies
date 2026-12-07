@@ -12,7 +12,6 @@
       empty: 'No se encontraron usuarios.',
       deleteTitle: 'Eliminar usuario',
       deleteQuestion: '¿Está seguro de que desea eliminar al usuario',
-      deleted: 'Usuario eliminado',
     },
     deletion: { toastBeforeReload: true },
     columns: [

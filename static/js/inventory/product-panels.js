@@ -136,7 +136,7 @@
             <div>
               <h3 class="label-normal section-label section-label--spaced">Inventario y Precios</h3>
               <div class="detail-grid">
-                ${item('Stock Actual', p.inStock)}${item('Warning Stock', p.stockWarning)}${item('Punto Reorden', p.minimumReorderPoint)}
+                ${item('Stock actual', p.inStock)}${item('Stock mínimo', p.stockWarning)}${item('Punto de reorden', p.minimumReorderPoint)}
                 ${item('Costo', ui.money(p.price))}${item('Precio General', ui.money(p.generalSalePrice))}${item('Precio Distribuidor', ui.money(p.distributorSalePrice))}
               </div>
             </div>
