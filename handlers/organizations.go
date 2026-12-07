@@ -43,7 +43,7 @@ func CreateOrganization(c *gin.Context) {
 		respondError(c, err, "organization")
 		return
 	}
-	c.JSON(http.StatusCreated, o)
+	mutation(c, http.StatusCreated, o.ID, "Organización creada correctamente.")
 }
 
 // UpdateOrganization — PUT /api/organizations/:id
@@ -61,7 +61,7 @@ func UpdateOrganization(c *gin.Context) {
 		respondError(c, err, "organization")
 		return
 	}
-	c.JSON(http.StatusOK, o)
+	mutation(c, http.StatusOK, o.ID, "Organización actualizada correctamente.")
 }
 
 // UpdateOrganizationStatus — PATCH /api/organizations/:id/status
@@ -79,7 +79,7 @@ func UpdateOrganizationStatus(c *gin.Context) {
 		respondError(c, err, "organization")
 		return
 	}
-	c.JSON(http.StatusOK, o)
+	mutation(c, http.StatusOK, o.ID, "Estado de la organización actualizado correctamente.")
 }
 
 // ListOrganizationUsers — GET /api/organizations/:id/users
@@ -128,11 +128,12 @@ func CreateOrganizationUser(c *gin.Context) {
 	if !bindJSON(c, &in) {
 		return
 	}
-	if _, err := models.CreateUser(currentUser(c), id, in); err != nil {
+	u, err := models.CreateUser(currentUser(c), id, in)
+	if err != nil {
 		respondError(c, err, "user")
 		return
 	}
-	c.Status(http.StatusNoContent)
+	mutation(c, http.StatusCreated, u.ID, "Usuario creado correctamente.")
 }
 
 // UpdateOrganizationUser — PUT /api/organizations/:id/users/:userId
@@ -152,7 +153,7 @@ func UpdateOrganizationUser(c *gin.Context) {
 	}
 	// Se revisa antes de cambiar nada: nadie se desactiva a sí mismo (KAN-145).
 	if in.Active != nil && !*in.Active && userID == currentUser(c).ID {
-		problem(c, http.StatusBadRequest, "Invalid user", "No puedes desactivar tu propio usuario.")
+		problem(c, http.StatusBadRequest, "No puedes desactivar tu propio usuario.")
 		return
 	}
 	if !requireActiveChangePermission(c, id, userID, in.Active, models.DeleteOrganizations) {
@@ -164,10 +165,10 @@ func UpdateOrganizationUser(c *gin.Context) {
 	}
 	// Si el usuario editado es quien tiene la sesión y cambió su contraseña, se
 	// vuelve a guardar la sesión actual con la versión nueva (KAN-143).
-	if strings.TrimSpace(in.Password) != "" {
-		keepSession(c, userID)
+	if strings.TrimSpace(in.Password) != "" && !keepSession(c, userID) {
+		return
 	}
-	c.Status(http.StatusNoContent)
+	mutation(c, http.StatusOK, userID, "Usuario actualizado correctamente.")
 }
 
 // UpdateOrganizationUserStatus — PATCH /api/organizations/:id/users/:userId/status
@@ -186,14 +187,14 @@ func UpdateOrganizationUserStatus(c *gin.Context) {
 	}
 	// Misma regla que en las rutas de cada taller: nadie se desactiva a sí mismo.
 	if !active && userID == currentUser(c).ID {
-		problem(c, http.StatusBadRequest, "Invalid user", "No puedes desactivar tu propio usuario.")
+		problem(c, http.StatusBadRequest, "No puedes desactivar tu propio usuario.")
 		return
 	}
 	if err := models.SetUserStatus(currentUser(c), id, userID, active); err != nil {
 		respondError(c, err, "user")
 		return
 	}
-	c.Status(http.StatusNoContent)
+	mutation(c, http.StatusOK, userID, "Estado del usuario actualizado correctamente.")
 }
 
 // ── /api/organizations/mine (la organización del usuario con sesión) ──
@@ -219,5 +220,5 @@ func UpdateMyOrganization(c *gin.Context) {
 		respondError(c, err, "organization")
 		return
 	}
-	c.JSON(http.StatusOK, o)
+	mutation(c, http.StatusOK, o.ID, "Organización actualizada correctamente.")
 }

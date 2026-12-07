@@ -143,7 +143,7 @@ func TestTelefonos_ValidacionesCliente(t *testing.T) {
 		many = append(many, ph("celular", "66210000"+string(rune('0'+i%10))+string(rune('0'+i/10)), false))
 	}
 	post("11 teléfonos", map[string]any{"phones": many}, http.StatusBadRequest)
-	post("10 teléfonos", map[string]any{"phones": many[:10]}, http.StatusOK)
+	post("10 teléfonos", map[string]any{"phones": many[:10]}, http.StatusCreated)
 }
 
 func TestTelefonos_ClienteViaAntiguaPhone1Phone2(t *testing.T) {
@@ -187,6 +187,8 @@ func TestTelefonos_ProveedorYOrganizacion(t *testing.T) {
 	}
 	r := a.do(plat, "PUT", "/api/organizations/"+s.OrgID, org(map[string]any{"phones": []phoneBody{ph("fijo", "6621111111", true), ph("celular", "6622222222", false), ph("whatsapp", "6623333333", false)}}))
 	expect(t, "editar organización con 3 teléfonos", r, http.StatusOK)
+	r = a.do(plat, "GET", "/api/organizations/"+s.OrgID, nil)
+	expect(t, "leer organización con 3 teléfonos", r, http.StatusOK)
 	var o models.Organization
 	r.decode(t, &o)
 	if len(o.Phones) != 3 || o.Phone1 != "6621111111" || o.Phone2 != "6622222222" {
@@ -203,6 +205,8 @@ func TestTelefonos_ProveedorYOrganizacion(t *testing.T) {
 	}
 	r = a.do(s.Admin, "PUT", "/api/organizations/mine", org(map[string]any{"phones": []phoneBody{}}))
 	expect(t, "organización sin teléfonos", r, http.StatusOK)
+	r = a.do(s.Admin, "GET", "/api/organizations/mine", nil)
+	expect(t, "leer organización sin teléfonos", r, http.StatusOK)
 	r.decode(t, &o)
 	if len(o.Phones) != 0 || o.Phone1 != "" {
 		t.Errorf("organización sin teléfonos: %+v %q", o.Phones, o.Phone1)
@@ -210,6 +214,8 @@ func TestTelefonos_ProveedorYOrganizacion(t *testing.T) {
 	// Vía antigua con el alias "phone".
 	r = a.do(s.Admin, "PUT", "/api/organizations/mine", org(map[string]any{"phone": "662-444-5555", "phone2": "6626667777"}))
 	expect(t, "organización con alias phone", r, http.StatusOK)
+	r = a.do(s.Admin, "GET", "/api/organizations/mine", nil)
+	expect(t, "leer organización con alias phone", r, http.StatusOK)
 	r.decode(t, &o)
 	if len(o.Phones) != 2 || o.Phones[0].Number != "6624445555" || o.Phones[1].Kind != "celular" || o.Phone2 != "6626667777" {
 		t.Errorf("alias phone: %+v", o.Phones)

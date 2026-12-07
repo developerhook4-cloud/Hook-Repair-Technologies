@@ -8,6 +8,7 @@ const vm = require('node:vm');
 const deepEqual = (actual, expected, message) => assert.deepEqual(JSON.parse(JSON.stringify(actual)), expected, message);
 
 const source = fs.readFileSync(path.join(__dirname, '..', '..', 'static', 'js', 'core', 'api.js'), 'utf8');
+const productPanelsSource = fs.readFileSync(path.join(__dirname, '..', '..', 'static', 'js', 'inventory', 'product-panels.js'), 'utf8');
 
 /** Respuesta mínima de fetch. */
 function reply(status, body) {
@@ -113,11 +114,10 @@ test('una respuesta vacía (204) devuelve null y el texto que no es JSON se devu
   assert.equal(await plain.get('/health'), 'ok');
 });
 
-test('un error de la API usa detail, luego message, luego title', async () => {
+test('un error de la API muestra detail y usa un mensaje genérico si falta', async () => {
   const cases = [
-    [{ detail: 'Detalle', message: 'Mensaje', title: 'Título' }, 'Detalle'],
-    [{ message: 'Mensaje', title: 'Título' }, 'Mensaje'],
-    [{ title: 'Título' }, 'Título'],
+    [{ type: 'about:blank', title: 'Solicitud inválida', status: 400, detail: 'Detalle' }, 'Detalle'],
+    [{ message: 'Mensaje', title: 'Título' }, 'Ocurrió un error (400).'],
     [{}, 'Ocurrió un error (400).'],
   ];
   for (const [body, message] of cases) {
@@ -193,12 +193,14 @@ test('getAllPages se detiene si una página llega vacía', async () => {
 test('activeCatalog guarda la consulta en caché y devuelve [] si no hay permiso (403)', async () => {
   const ok = load({ handler: async () => reply(200, { items: ['a'], total: 1 }) });
   const first = ok.Hook.activeCatalog('/api/7/brands');
-  assert.equal(ok.Hook.activeCatalog('/api/7/brands'), first);
-  deepEqual(await first, ['a']);
+  const second = ok.Hook.activeCatalog('/api/7/brands');
+  deepEqual(await Promise.all([first, second]), [['a'], ['a']]);
   assert.equal(ok.calls.length, 1);
 
   const denied = load({ handler: async () => reply(403, { detail: 'No' }) });
-  deepEqual(await denied.Hook.activeCatalog('/api/7/brands'), []);
+  let forbidden;
+  deepEqual(await denied.Hook.activeCatalog('/api/7/brands', { onForbidden: (err) => { forbidden = err; } }), []);
+  assert.equal(forbidden.status, 403);
 });
 
 test('activeCatalog propaga otros errores y no los deja en caché', async () => {
@@ -208,6 +210,46 @@ test('activeCatalog propaga otros errores y no los deja en caché', async () => 
   fail = false;
   deepEqual(await Hook.activeCatalog('/api/7/brands'), ['b']);
   assert.equal(calls.length, 2);
+});
+
+function loadProductPanels(handler) {
+  const { Hook, window } = load({ session: adminSession, handler });
+  const errors = [];
+  const forms = [];
+  Hook.ui = { error: (err) => errors.push(err) };
+  Hook.productForm = () => (_product, catalogs) => forms.push(catalogs);
+  vm.runInNewContext(productPanelsSource, { window });
+  return { panels: Hook.productPanels({ endpoint: Hook.org('products') }), errors, forms };
+}
+
+test('Productos muestra el error de catálogo y permite reintentar', async () => {
+  let failed = true;
+  const { panels, errors, forms } = loadProductPanels(async (url) => {
+    if (failed && url.includes('/brands?')) return reply(500, { detail: 'Servicio no disponible.' });
+    return reply(200, { items: [{ id: '1', name: 'Opción' }], total: 1 });
+  });
+  await panels.openCreate();
+  assert.equal(errors.length, 1);
+  assert.match(errors[0].message, /catálogos de productos.*Servicio no disponible/);
+  assert.equal(forms.length, 0);
+
+  failed = false;
+  await panels.openCreate();
+  assert.equal(forms.length, 1);
+  assert.equal(forms[0].brands[0].name, 'Opción');
+});
+
+test('Productos avisa si faltan permisos y mantiene disponibles los demás catálogos', async () => {
+  const { panels, errors, forms } = loadProductPanels(async (url) => {
+    if (url.includes('/models?') || url.includes('/suppliers?')) return reply(403, { detail: 'Acceso denegado.' });
+    return reply(200, { items: [{ id: '1', name: 'Opción' }], total: 1 });
+  });
+  await panels.openCreate();
+  assert.equal(errors.length, 1);
+  assert.match(errors[0].message, /permiso.*catálogos de productos/);
+  assert.equal(forms.length, 1);
+  assert.equal(forms[0].suppliers.length, 0);
+  assert.equal(forms[0].brands[0].name, 'Opción');
 });
 
 test('crear un elemento de catálogo invalida su caché', async () => {
@@ -277,7 +319,7 @@ test('un alta o edición fallida conserva la caché del catálogo', async () => 
   deepEqual(await first, ['original']);
   await assert.rejects(Hook.post('/api/7/brands', { name: 'Duplicada' }), (err) => err.status === 409);
   await assert.rejects(Hook.put('/api/7/brands/1', { name: 'Duplicada' }), (err) => err.status === 409);
-  assert.equal(Hook.activeCatalog('/api/7/brands'), first);
+  deepEqual(await Hook.activeCatalog('/api/7/brands'), ['original']);
   assert.equal(calls.length, 3);
 });
 

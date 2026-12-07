@@ -91,7 +91,7 @@ func DeleteUser(c *gin.Context) {
 		return
 	}
 	if id == currentUser(c).ID {
-		problem(c, http.StatusBadRequest, "Invalid user", "No puedes eliminar tu propio usuario.")
+		problem(c, http.StatusBadRequest, "No puedes eliminar tu propio usuario.")
 		return
 	}
 	if err := models.DeleteUser(currentUser(c), orgOf(c), id); err != nil {
@@ -112,7 +112,7 @@ func DeleteOrganizationUser(c *gin.Context) {
 		return
 	}
 	if userID == currentUser(c).ID {
-		problem(c, http.StatusBadRequest, "Invalid user", "No puedes eliminar tu propio usuario.")
+		problem(c, http.StatusBadRequest, "No puedes eliminar tu propio usuario.")
 		return
 	}
 	if err := models.DeleteUser(currentUser(c), id, userID); err != nil {
@@ -138,5 +138,5 @@ func UpdatePurchaseOrderStatus(c *gin.Context) {
 		respondError(c, err, "purchase order")
 		return
 	}
-	c.JSON(http.StatusOK, out)
+	mutation(c, http.StatusOK, out.ID, "Orden de compra actualizada correctamente.")
 }

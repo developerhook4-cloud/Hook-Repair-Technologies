@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"log"
 	"net"
 	"net/http"
@@ -144,7 +145,7 @@ func SameOrigin() gin.HandlerFunc {
 			c.Next()
 			return
 		}
-		if p := c.Request.URL.Path; !strings.HasPrefix(p, "/api/") && p != "/logout" {
+		if p := c.Request.URL.Path; !IsAPIPath(p) && p != "/logout" {
 			c.Next()
 			return
 		}
@@ -167,7 +168,7 @@ func SameOrigin() gin.HandlerFunc {
 				}
 			}
 		}
-		problem(c, http.StatusForbidden, "Forbidden", "Solicitud rechazada (origen no válido).")
+		problem(c, http.StatusForbidden, "Solicitud rechazada (origen no válido).")
 	}
 }
 
@@ -178,10 +179,20 @@ func SameOrigin() gin.HandlerFunc {
 func LoadUser() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if id, version := auth.Session(c.Request); id != "" {
-			if u, err := models.GetSessionUser(id); err == nil && u.SessionVersion == version {
+			u, err := models.GetSessionUser(id)
+			switch {
+			case err == nil && u.SessionVersion == version:
 				c.Set(ctxUser, u)
-			} else {
-				_ = auth.Logout(c.Writer, c.Request)
+			case err != nil && !errors.Is(err, models.ErrNotFound):
+				if IsAPIPath(c.Request.URL.Path) {
+					respondError(c, err, "session")
+					return
+				}
+				log.Printf("Cargar sesión del usuario %s: %v", id, err)
+			default:
+				if err := auth.Logout(c.Writer, c.Request); err != nil {
+					log.Printf("Borrar cookie de sesión del usuario %s: %v", id, err)
+				}
 			}
 		}
 		c.Next()
@@ -192,7 +203,7 @@ func LoadUser() gin.HandlerFunc {
 func RequireAPIAuth() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if currentUser(c) == nil {
-			problem(c, http.StatusUnauthorized, "Unauthorized", "Se requiere una sesión válida.")
+			problem(c, http.StatusUnauthorized, "Se requiere una sesión válida.")
 			return
 		}
 		c.Next()
@@ -203,7 +214,7 @@ func RequireAPIAuth() gin.HandlerFunc {
 func RequirePermission(permission string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !currentUser(c).Can(permission) {
-			problem(c, http.StatusForbidden, "Forbidden", "No tienes permiso para esta acción.")
+			problem(c, http.StatusForbidden, "No tienes permiso para esta acción.")
 			return
 		}
 		c.Next()
@@ -215,7 +226,7 @@ func RequirePermission(permission string) gin.HandlerFunc {
 func RequirePlatform() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if u := currentUser(c); u == nil || !u.IsPlatform {
-			problem(c, http.StatusForbidden, "Forbidden", "Esta sección es solo para la administración de la plataforma.")
+			problem(c, http.StatusForbidden, "Esta sección es solo para la administración de la plataforma.")
 			return
 		}
 		c.Next()
@@ -227,7 +238,7 @@ func RequirePlatform() gin.HandlerFunc {
 func RequireOrgAdmin() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !currentUser(c).IsAdmin() {
-			problem(c, http.StatusForbidden, "Forbidden", "Solo los administradores de la organización pueden hacer esto.")
+			problem(c, http.StatusForbidden, "Solo los administradores de la organización pueden hacer esto.")
 			return
 		}
 		c.Next()
@@ -239,11 +250,11 @@ func RequireTenant() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		u := currentUser(c)
 		if u == nil {
-			problem(c, http.StatusUnauthorized, "Unauthorized", "Se requiere una sesión válida.")
+			problem(c, http.StatusUnauthorized, "Se requiere una sesión válida.")
 			return
 		}
 		if !strings.EqualFold(c.Param("orgId"), u.OrganizationID) {
-			problem(c, http.StatusForbidden, "Forbidden", "El usuario no pertenece a esta organización.")
+			problem(c, http.StatusForbidden, "El usuario no pertenece a esta organización.")
 			return
 		}
 		c.Next()
@@ -296,7 +307,7 @@ const MaxBodyBytes = 1 << 20 // 1 MiB
 func BodyLimit(maxBytes int64) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if c.Request.ContentLength > maxBytes {
-			problem(c, http.StatusRequestEntityTooLarge, "Payload too large", msgBodyTooLarge)
+			problem(c, http.StatusRequestEntityTooLarge, msgBodyTooLarge)
 			return
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)

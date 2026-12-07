@@ -61,12 +61,12 @@ func TestTallerNoPuedeCrearRolConOrganizations(t *testing.T) {
 	// La lista de permisos del taller no incluye Organizations.*
 	r = a.do(s.Admin, "GET", s.path("/roles/permissions"), nil)
 	expect(t, "GET roles/permissions", r, http.StatusOK)
-	var perms []string
+	var perms models.Page[string]
 	r.decode(t, &perms)
-	if len(perms) == 0 {
+	if len(perms.Items) == 0 {
 		t.Fatal("la lista de permisos llegó vacía")
 	}
-	for _, p := range perms {
+	for _, p := range perms.Items {
 		if models.IsPlatformPermission(p) {
 			t.Errorf("el taller no debería ver el permiso %s", p)
 		}
@@ -75,10 +75,9 @@ func TestTallerNoPuedeCrearRolConOrganizations(t *testing.T) {
 	// En cambio la plataforma sí los ve y puede crear roles con ellos.
 	plat := a.login(t, seedAdminEmail, seedAdminPassword)
 	r = a.do(plat, "GET", "/api/"+a.platformID+"/roles/permissions", nil)
-	perms = nil
 	r.decode(t, &perms)
 	found := false
-	for _, p := range perms {
+	for _, p := range perms.Items {
 		found = found || p == "Organizations.View"
 	}
 	if !found {
@@ -188,6 +187,8 @@ func TestAdministradorCreaRolSubconjuntoYLoAsigna(t *testing.T) {
 	id, email, _ := s.newUser(t, s.roles["Cajero"].ID)
 	r := a.do(s.Admin, "PUT", s.path("/users/"+id), map[string]any{"name": "Cambiado", "email": email, "roleId": roleID})
 	expect(t, "asignar el rol nuevo", r, http.StatusOK)
+	r = a.do(s.Admin, "GET", s.path("/users/"+id), nil)
+	expect(t, "leer usuario actualizado", r, http.StatusOK)
 	var u models.User
 	r.decode(t, &u)
 	if u.RoleID != roleID {

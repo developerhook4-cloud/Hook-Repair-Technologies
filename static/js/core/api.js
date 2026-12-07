@@ -50,7 +50,7 @@
   Hook.ApiError = ApiError;
 
   Hook.api = async function (method, path, body) {
-    const headers = { Accept: 'application/json' };
+    const headers = { Accept: 'application/json, application/problem+json' };
     const init = { method, headers, credentials: 'same-origin' };
     if (body !== undefined) {
       headers['Content-Type'] = 'application/json';
@@ -79,9 +79,7 @@
       throw new ApiError(401, 'Tu sesión terminó. Inicia sesión de nuevo.', data);
     }
     if (!res.ok) {
-      const msg =
-        (data && (data.detail || data.message || data.title)) ||
-        `Ocurrió un error (${res.status}).`;
+      const msg = data?.detail || `Ocurrió un error (${res.status}).`;
       throw new ApiError(res.status, msg, data);
     }
     return data;
@@ -109,15 +107,18 @@
   };
 
   const catalogs = new Map();
-  Hook.activeCatalog = function (path) {
+  Hook.activeCatalog = function (path, { onForbidden } = {}) {
     if (!catalogs.has(path)) {
       catalogs.set(path, Hook.getAllPages(path, { active: true }).catch((err) => {
         catalogs.delete(path);
-        if (err.status === 403) return [];
         throw err;
       }));
     }
-    return catalogs.get(path);
+    return catalogs.get(path).catch((err) => {
+      if (err.status !== 403) throw err;
+      onForbidden?.(err);
+      return [];
+    });
   };
   // Tras un cambio exitoso se descartan los catálogos cacheados cuya ruta es la
   // del cambio o un prefijo de ella (/api/7/brands para /api/7/brands/1/status).

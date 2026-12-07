@@ -245,7 +245,7 @@ func newShop(t *testing.T) *shop {
 	}
 	expect(t, "crear administrador del taller",
 		a.do(plat, "POST", "/api/organizations/"+org.ID+"/users", map[string]any{"name": "Admin " + letters(u), "email": email, "password": testPassword, "roleId": adminRoleID}),
-		http.StatusNoContent)
+		http.StatusCreated)
 	s := &shop{app: a, OrgID: org.ID, Email: email, Admin: a.login(t, email, testPassword)}
 	s.loadRoles(t)
 	return s

@@ -15,15 +15,15 @@ import (
 func GetPostalCode(c *gin.Context) {
 	cp := c.Param("cp")
 	if !models.ValidPostalCode(cp) {
-		problem(c, http.StatusBadRequest, "Invalid postal code", "El código postal debe tener 5 dígitos.")
+		problem(c, http.StatusBadRequest, "El código postal debe tener 5 dígitos.")
 		return
 	}
 	pc, err := models.LookupPostalCode(cp)
 	switch {
 	case errors.Is(err, models.ErrPostalCatalogEmpty):
-		problem(c, http.StatusServiceUnavailable, "Service unavailable", "Catálogo no disponible.")
+		problem(c, http.StatusServiceUnavailable, "Catálogo no disponible.")
 	case errors.Is(err, models.ErrNotFound):
-		problem(c, http.StatusNotFound, "Not found", "Código postal no encontrado.")
+		problem(c, http.StatusNotFound, "Código postal no encontrado.")
 	case err != nil:
 		respondError(c, err, "postal code")
 	default:

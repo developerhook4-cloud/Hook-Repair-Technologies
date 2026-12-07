@@ -80,8 +80,8 @@ func TestDesactivarALosDosUnicosAdminsALaVezDejaUno(t *testing.T) {
 			}
 		}
 		rs := enParalelo(patch(id1), patch(id2))
-		if contar(rs, http.StatusNoContent) != 1 || contar(rs, http.StatusConflict) != 1 {
-			t.Fatalf("ronda %d: quiero un 204 y un 409, llegó %s / %s", i, rs[0], rs[1])
+		if contar(rs, http.StatusOK) != 1 || contar(rs, http.StatusConflict) != 1 {
+			t.Fatalf("ronda %d: quiero un 200 y un 409, llegó %s / %s", i, rs[0], rs[1])
 		}
 		if n := activeAdmins(t, s); n != 1 {
 			t.Fatalf("ronda %d: deben quedar 1 administrador activo y hay %d", i, n)
@@ -118,8 +118,8 @@ func TestDegradarALosDosUnicosAdminsALaVezDejaUno(t *testing.T) {
 			}
 		}
 		rs := enParalelo(put(id1), put(id2))
-		if contar(rs, http.StatusNoContent) != 1 || contar(rs, http.StatusConflict) != 1 {
-			t.Fatalf("ronda %d: quiero un 204 y un 409, llegó %s / %s", i, rs[0], rs[1])
+		if contar(rs, http.StatusOK) != 1 || contar(rs, http.StatusConflict) != 1 {
+			t.Fatalf("ronda %d: quiero un 200 y un 409, llegó %s / %s", i, rs[0], rs[1])
 		}
 		if n := activeAdmins(t, s); n != 1 {
 			t.Fatalf("ronda %d: deben quedar 1 administrador activo y hay %d", i, n)
@@ -172,7 +172,7 @@ func TestRolInactivoConUsuarioInactivoYReactivacion(t *testing.T) {
 	s := newShop(t)
 	roleID := s.newRole(t, "Con inactivo", models.ViewCatalogs)
 	userID, _, _ := s.newUser(t, roleID)
-	expect(t, "desactivar usuario", s.app.do(s.Admin, "PATCH", s.path("/users/"+userID+"/status"), map[string]any{"active": false}), http.StatusNoContent)
+	expect(t, "desactivar usuario", s.app.do(s.Admin, "PATCH", s.path("/users/"+userID+"/status"), map[string]any{"active": false}), http.StatusOK)
 	expect(t, "desactivar rol con usuario inactivo", s.app.do(s.Admin, "PATCH", s.path("/roles/"+roleID+"/status"), map[string]any{"active": false}), http.StatusConflict)
 
 	// Un dato anterior a KAN-154 puede tener usuario inactivo y rol inactivo.
