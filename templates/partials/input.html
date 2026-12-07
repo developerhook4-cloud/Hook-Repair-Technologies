@@ -3,9 +3,10 @@
    El mensaje de error lo llena el JS de la página en [data-error-for]. */}}
 {{define "input"}}
 <div class="form-field">
-  <label for="f-{{.Name}}" class="label-normal form-field__label">{{.Label}}{{if .Required}} <span class="form-field__req">*</span>{{end}}</label>
+  <label for="f-{{.Name}}" class="label-normal form-field__label">{{.Label}}{{if .Required}} <span class="form-field__req" aria-hidden="true">*</span>{{end}}</label>
   <div class="form-field__control">
     <input id="f-{{.Name}}" name="{{.Name}}" type="{{if .Password}}password{{else if .Type}}{{.Type}}{{else}}text{{end}}"
+           aria-describedby="f-{{.Name}}-error" {{if .Required}}aria-required="true"{{end}}
            placeholder="{{.Placeholder}}" {{if .Autocomplete}}autocomplete="{{.Autocomplete}}"{{end}} {{if .Phone}}data-phone{{end}}
            class="form-field__input{{if .Password}} form-field__input--password{{end}}" />
     {{if .Password}}
@@ -14,6 +15,6 @@
     </button>
     {{end}}
   </div>
-  <small data-error-for="{{.Name}}" class="label-small form-field__error" hidden></small>
+  <small id="f-{{.Name}}-error" data-error-for="{{.Name}}" class="label-small form-field__error" hidden></small>
 </div>
 {{end}}

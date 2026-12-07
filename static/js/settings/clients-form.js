@@ -41,22 +41,28 @@
     ];
     const toItems = (arr, current) => (current && !arr.includes(current) ? [current, ...arr] : arr).map((v) => ({ value: v, label: v }));
 
-    const input = (label, name, value, placeholder, { required = false, small = false, type = 'text', phone = false } = {}) => `
+    const input = (label, name, value, placeholder, { required = false, small = false, type = 'text', phone = false } = {}) => {
+      const id = ui.id('client-field');
+      return `
       <div class="field">
-        <label class="${small ? 'label-small field__label--small' : 'label-normal field__label'}">${esc(label)}${required ? ' <span class="req">*</span>' : ''}</label>
-        <input type="${type}" name="${name}" value="${esc(value || '')}" placeholder="${esc(placeholder)}" ${phone ? 'data-phone' : ''}
+        <label for="${id}" class="${small ? 'label-small field__label--small' : 'label-normal field__label'}">${esc(label)}${required ? ' <span class="req" aria-hidden="true">*</span>' : ''}</label>
+        <input id="${id}" type="${type}" name="${name}" value="${esc(value || '')}" placeholder="${esc(placeholder)}" ${phone ? 'data-phone' : ''}
+               aria-describedby="${id}-error"${required ? ' aria-required="true"' : ''}
                class="input" />
-        <small data-error-for="${name}" class="label-small field__error" hidden></small>
+        <small id="${id}-error" data-error-for="${name}" class="label-small field__error" hidden></small>
       </div>`;
+    };
 
     const dd = (label, id, small = false) => `
       <div class="field">
-        <label class="${small ? 'label-small field__label--small' : 'label-normal field__label'}">${esc(label)}</label>
+        ${ui.ddLabel(label, id, { className: small ? 'label-small field__label--small' : 'label-normal field__label' })}
         <div id="${id}"></div>
       </div>`;
 
     function openModal(client) {
       const editing = !!client;
+      const phonesId = ui.id('client-phones');
+      const rfcId = ui.id('client-rfc');
       const c = client || {};
       const addr = c.address || { country: 'México' };
       const cur = {
@@ -78,11 +84,11 @@
               <div class="form-stack form-stack--roomy client-modal__col">
                 ${input('Nombre', 'name', c.name, 'Introduzca el nombre del cliente', { required: true })}
                 <div class="field">
-                  <label class="label-normal field__label">Teléfonos <span class="req">*</span></label>
-                  <div data-phones></div>
+                  <span id="${phonesId}" class="label-normal field__label">Teléfonos <span class="req" aria-hidden="true">*</span></span>
+                  <div data-phones role="group" aria-labelledby="${phonesId}"></div>
                 </div>
                 <div class="field">
-                  <label class="label-normal field__label">Tipo de cliente <span class="req">*</span></label>
+                  ${ui.ddLabel('Tipo de cliente', 'ddType', { required: true })}
                   <div id="ddType"></div>
                 </div>
                 <div class="client-modal__invoice">
@@ -92,10 +98,11 @@
                   </label>
                   <div data-invoice class="form-stack" ${c.rfc || c.taxRegime ? '' : 'hidden'}>
                     <div class="field">
-                      <label class="label-normal field__label">RFC <span class="req">*</span></label>
-                      <input type="text" name="rfc" maxlength="13" value="${esc(c.rfc || '')}" placeholder="Ej. XAXX010101000" class="input input--upper" />
-                      <small data-error-for="rfc" class="label-small field__error" hidden></small>
-                      <span class="label-small field__hint">12 caracteres (persona moral) o 13 (persona física).</span>
+                      <label for="${rfcId}" class="label-normal field__label">RFC <span class="req" aria-hidden="true">*</span></label>
+                      <input id="${rfcId}" type="text" name="rfc" maxlength="13" aria-required="true" aria-describedby="${rfcId}-hint ${rfcId}-error"
+                             value="${esc(c.rfc || '')}" placeholder="Ej. XAXX010101000" class="input input--upper" />
+                      <small id="${rfcId}-error" data-error-for="rfc" class="label-small field__error" hidden></small>
+                      <span id="${rfcId}-hint" class="label-small field__hint">12 caracteres (persona moral) o 13 (persona física).</span>
                     </div>
                     ${dd('Régimen fiscal *', 'ddTax')}
                     ${dd('Uso de CFDI (tipo de gasto) *', 'ddExpense')}

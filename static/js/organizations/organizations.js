@@ -20,7 +20,7 @@
         const direction = sortState?.sortDir === 'desc' ? 'descending' : 'ascending';
         const label = sortState
           ? `<button type="button" class="org-table__sort" data-sort="${c.key}">${esc(c.label)} ${ui.icon(sorted && direction === 'descending' ? 'arrow-down' : 'arrow-up', 'data-table__sort-icon' + (sorted ? ' is-active' : ''))}</button>`
-          : esc(c.label);
+          : c.type === 'action' ? '<span class="sr-only">Acciones</span>' : esc(c.label);
         return `<th scope="col" ${sorted ? `aria-sort="${direction}"` : ''} class="org-table__th${c.type === 'action' ? ' is-right' : ''}">${label}</th>`;
       })
       .join('');
@@ -34,9 +34,11 @@
                   v = `<span class="${compact ? 'label-small' : 'label-normal'} org-badge ${r[c.key] ? 'org-badge--on' : 'org-badge--off'}">${r[c.key] ? 'Activo' : 'Inactivo'}</span>`;
                 } else if (c.type === 'action') {
                   v = `<div class="org-table__actions">
-                         ${canUpdate ? `<button type="button" data-act="edit" class="org-table__btn org-table__btn--edit" title="Editar">${ui.icon('pencil')}</button>` : ''}
-                         ${canDelete && !(Hook.user && r.id === Hook.user.id) ? `<button type="button" data-act="delete" class="org-table__btn org-table__btn--delete" title="Eliminar">${ui.icon('trash-can')}</button>` : ''}
+                         ${canUpdate ? `<button type="button" data-act="edit" class="org-table__btn org-table__btn--edit" aria-label="Editar" title="Editar">${ui.icon('pencil')}</button>` : ''}
+                         ${canDelete && !(Hook.user && r.id === Hook.user.id) ? `<button type="button" data-act="delete" class="org-table__btn org-table__btn--delete" aria-label="Eliminar" title="Eliminar">${ui.icon('trash-can')}</button>` : ''}
                        </div>`;
+                } else if (onRow && c.key === 'name') {
+                  v = `<button type="button" class="org-table__select" data-org-select="${esc(r.id)}" aria-controls="orgDetail" aria-expanded="${r.id === selectedId}">${esc(r.name)}</button>`;
                 } else {
                   v = `<span>${esc(r[c.key])}</span>`;
                 }
@@ -92,6 +94,7 @@
 
   // ── Detalle ─────────────────────────────────────────────────────────
   function selectOrg(org) {
+    const previous = selected;
     selected = org;
     userState = org && ui.listState({
       endpoint: `${endpoint}/${org.id}/users`,
@@ -102,7 +105,12 @@
     });
     renderList();
     renderDetail();
-    if (userState) userState.refresh();
+    if (userState) {
+      document.querySelector('[data-close-detail]').focus({ preventScroll: true });
+      userState.refresh();
+    } else if (previous) {
+      Array.from(document.querySelectorAll('[data-org-select]')).find((button) => button.dataset.orgSelect === previous.id)?.focus();
+    }
   }
 
   function renderDetail() {
@@ -115,7 +123,7 @@
     const a = o.address || {};
     panel.innerHTML = `
       <button type="button" data-close-detail class="org-detail__close" aria-label="Cerrar">${ui.icon('xmark')}</button>
-      <div class="org-detail__head"><h3 class="org-detail__name">${esc(o.name)}</h3></div>
+      <div class="org-detail__head"><h2 class="org-detail__name">${esc(o.name)}</h2></div>
       <div class="org-detail__info">
         <div class="org-detail__group">
           <p class="label-normal">Contacto:</p>
@@ -141,8 +149,8 @@
         </div>
       </div>
       <div class="org-detail__users-head">
-        <h4 class="org-detail__users-title">Usuarios</h4>
-        ${canUpdate ? `<button type="button" data-add-user class="btn btn--primary-dark org-detail__add">${ui.icon('plus')}<span class="org-detail__add-text">Crear usuario</span></button>` : ''}
+        <h3 class="org-detail__users-title">Usuarios</h3>
+        ${canUpdate ? `<button type="button" data-add-user class="btn btn--primary-dark org-detail__add" aria-label="Crear usuario">${ui.icon('plus')}<span class="org-detail__add-text">Crear usuario</span></button>` : ''}
       </div>
       <div class="org-detail__users" data-users></div>
       <div data-users-pager></div>
@@ -191,13 +199,17 @@
     );
   }
 
-  const input = (label, name, value = '', type = 'text', extra = '') => `
+  const input = (label, name, value = '', type = 'text', extra = '') => {
+    const id = ui.id('organization-field');
+    return `
     <div class="form-field">
-      <label class="label-normal form-field__label">${esc(label)}</label>
-      <input type="${type}" name="${name}" value="${esc(value || '')}" ${type === 'password' ? 'autocomplete="new-password"' : ''} ${extra}
+      <label for="${id}" class="label-normal form-field__label">${esc(label)}</label>
+      <input id="${id}" type="${type}" name="${name}" value="${esc(value || '')}" ${type === 'password' ? 'autocomplete="new-password"' : ''} ${extra}
+             aria-describedby="${id}-error"
              class="form-field__input" />
-      <small data-error-for="${name}" class="label-small form-field__error" hidden></small>
+      <small id="${id}-error" data-error-for="${name}" class="label-small form-field__error" hidden></small>
     </div>`;
+  };
 
   const buttons = (saveText) => `
     <div class="org-modal__buttons org-modal__buttons--bordered">
@@ -207,6 +219,7 @@
 
   function openOrgModal(org) {
     const editing = !!org;
+    const phonesId = ui.id('organization-phones');
     const o = org || {};
     const a = o.address || {};
     const m = appModal(
@@ -215,7 +228,7 @@
          <section><div class="form-grid form-grid--sm">
            ${input('Nombre *', 'name', o.name)}
            ${input('Email *', 'email', o.email, 'email')}
-           <div class="span-all field"><label class="label-normal field__label">Teléfonos</label><div data-phones></div></div>
+           <div class="span-all field"><span id="${phonesId}" class="label-normal field__label">Teléfonos</span><div data-phones role="group" aria-labelledby="${phonesId}"></div></div>
            <div class="span-all">${input('Página Web', 'website', o.website, 'text', 'placeholder="https://www.ejemplo.com"')}</div>
          </div></section>
          <div class="org-modal__divider"></div>
@@ -309,11 +322,11 @@
          <p class="org-modal__intro">${editing ? 'Editar un usuario' : 'Registrar un nuevo usuario'} de la organización <strong>${esc(org.name)}</strong>.</p>
          ${input('Nombre completo', 'name', editing ? user.name : '')}
          ${input('Email', 'email', editing ? user.email : '', 'email')}
-         <div class="form-field"><label class="label-normal form-field__label">Rol</label><div id="ddUserRole"></div></div>
+         <div class="form-field">${ui.ddLabel('Rol', 'ddUserRole', { className: 'label-normal form-field__label' })}<div id="ddUserRole"></div></div>
          ${input(editing ? 'Nueva contraseña (opcional)' : 'Contraseña', 'password', '', 'password', editing ? 'placeholder="Déjala vacía para no cambiarla"' : '')}
          <span class="label-small field__hint org-modal__hint">${ui.PASSWORD_HINT}</span>
          ${input('Confirmar contraseña', 'confirmPassword', '', 'password')}
-         ${editing ? '<div class="form-field"><label class="label-normal form-field__label">Estado</label><div id="ddUserStatus"></div></div>' : ''}
+         ${editing ? `<div class="form-field">${ui.ddLabel('Estado', 'ddUserStatus', { className: 'label-normal form-field__label' })}<div id="ddUserStatus"></div></div>` : ''}
          <div class="org-modal__buttons">
            <button type="button" data-close class="btn btn--light btn--lg">Cancelar</button>
            <button type="submit" data-save class="btn btn--success btn--lg">${editing ? 'Guardar cambios' : 'Crear Empleado'}</button>

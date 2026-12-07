@@ -6,7 +6,7 @@
 <div class="list-toolbar">
   <div class="search-box{{if .Wide}} search-box--wide{{end}}">
     <i class="fa-solid fa-magnifying-glass"></i>
-    <input id="search" type="text" placeholder="{{.Placeholder}}" autocomplete="off" />
+    <input id="search" type="text" aria-label="{{.Placeholder}}" placeholder="{{.Placeholder}}" autocomplete="off" />
   </div>
   {{if .Button}}
   <button id="addBtn" type="button" class="btn btn--primary list-toolbar__add">

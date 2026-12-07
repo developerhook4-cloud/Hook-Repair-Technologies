@@ -33,7 +33,7 @@
     rowHtml: (r) => `
       <div class="role-row">
         <div>
-          <h4 class="label-normal role-row__name">${esc(r.name)}</h4>
+          <h2 class="label-normal role-row__name">${esc(r.name)}</h2>
           <p class="body-normal role-row__perms">${esc(editor.displayPerms(r.permissions))}</p>
         </div>
         ${ui.cardButtons({ canEdit: canEditRole(r), canDelete: canDelete && !isLocked(r) })}

@@ -17,6 +17,7 @@
     const blob = nav.querySelector('.app-nav__blob');
     const links = Array.from(nav.querySelectorAll('.app-nav__link'));
     const active = nav.querySelector('.app-nav__link.is-active');
+    const actions = Array.from(sidebar.querySelectorAll('.app-nav__link'));
 
     const moveBlob = (el) => {
       links.forEach((l) => l.classList.toggle('is-current', l === el));
@@ -25,22 +26,54 @@
       blob.style.height = el.offsetHeight + 'px';
       blob.classList.add('is-visible');
     };
-    links.forEach((l) => l.addEventListener('mouseenter', () => moveBlob(l)));
+    links.forEach((link) => {
+      link.addEventListener('mouseenter', () => moveBlob(link));
+      link.addEventListener('focus', () => moveBlob(link));
+    });
     nav.addEventListener('mouseleave', () => moveBlob(active));
+    nav.addEventListener('focusout', (e) => {
+      if (!nav.contains(e.relatedTarget)) moveBlob(active);
+    });
     // Sin animación la primera vez
     blob.style.transition = 'none';
     moveBlob(active);
     requestAnimationFrame(() => requestAnimationFrame(() => (blob.style.transition = '')));
 
-    toggle.addEventListener('click', () => {
-      const shrink = !root.classList.contains('sidebar-shrink');
+    function syncToggle(shrink) {
+      toggle.setAttribute('aria-expanded', String(!shrink));
+      const label = shrink ? 'Expandir menú' : 'Colapsar menú';
+      toggle.setAttribute('aria-label', label);
+      toggle.title = label;
+    }
+
+    function setCollapsed(shrink) {
       root.classList.toggle('sidebar-shrink', shrink);
       try {
         localStorage.setItem('hookSidebar', shrink ? 'shrink' : 'open');
       } catch (_) {}
-      toggle.setAttribute('aria-label', shrink ? 'Expandir menú' : 'Colapsar menú');
-      setTimeout(() => moveBlob(active), 320);
+      syncToggle(shrink);
+      setTimeout(() => moveBlob(links.includes(document.activeElement) ? document.activeElement : active), 320);
       document.dispatchEvent(new CustomEvent('hook:sidebar', { detail: { collapsed: shrink } }));
+    }
+
+    syncToggle(root.classList.contains('sidebar-shrink'));
+    toggle.addEventListener('click', () => setCollapsed(!root.classList.contains('sidebar-shrink')));
+    sidebar.addEventListener('keydown', (e) => {
+      const index = actions.indexOf(e.target);
+      const forward = e.key === 'ArrowDown' || e.key === 'ArrowRight';
+      const backward = e.key === 'ArrowUp' || e.key === 'ArrowLeft';
+      if (e.key === 'Escape' && index >= 0 && toggle.getClientRects().length) {
+        e.preventDefault();
+        if (!root.classList.contains('sidebar-shrink')) setCollapsed(true);
+        toggle.focus();
+      } else if ((forward || backward) && (index >= 0 || e.target === toggle)) {
+        e.preventDefault();
+        const next = forward ? index + 1 : index < 0 ? -1 : index - 1;
+        actions[(next + actions.length) % actions.length]?.focus();
+      } else if (index >= 0 && (e.key === 'Home' || e.key === 'End')) {
+        e.preventDefault();
+        actions[e.key === 'Home' ? 0 : actions.length - 1]?.focus();
+      }
     });
   }
 
@@ -48,9 +81,11 @@
   const userbar = document.getElementById('userbar');
   if (userbar) {
     const trigger = userbar.querySelector('.userbar__trigger');
+    const menu = userbar.querySelector('.userbar__menu');
     const setOpen = (open) => {
       userbar.classList.toggle('is-open', open);
       trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+      menu.inert = !open;
     };
     trigger.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -59,7 +94,15 @@
     document.addEventListener('click', (e) => {
       if (!userbar.contains(e.target)) setOpen(false);
     });
-    document.addEventListener('keydown', (e) => e.key === 'Escape' && setOpen(false));
+    userbar.addEventListener('focusout', (e) => {
+      if (!userbar.contains(e.relatedTarget)) setOpen(false);
+    });
+    userbar.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || menu.inert) return;
+      e.preventDefault();
+      setOpen(false);
+      trigger.focus();
+    });
   }
 
   // ── Cerrar sesión ───────────────────────────────────────────────────

@@ -61,7 +61,7 @@ button.inv-stat:hover > span, button.inv-stat.is-on > span { opacity: 1; transfo
 /* IMEI / series */
 .serial-box { margin-top: 8px; max-height: 160px; overflow-y: auto; scroll-behavior: smooth; padding: 14px 16px; background: #fbf8f9; border: 1px solid var(--line); border-radius: var(--radius-md); }
 .serial-box--detail { margin-top: 0; max-height: 150px; border-color: var(--gray-100); }
-.serial-box__title { margin-bottom: 8px; color: var(--dark-2); }
+.serial-box__title { margin-bottom: 8px; color: var(--muted); }
 .serial-box__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; color: var(--dark-1); }
 .serial-box__grid--inputs { gap: 12px; }
 .serial-box__unit { display: flex; flex-direction: column; gap: 4px; }
@@ -91,7 +91,7 @@ button.inv-stat:hover > span, button.inv-stat.is-on > span { opacity: 1; transfo
 .po-lines { display: flex; flex-direction: column; gap: 12px; }
 .po-lines__empty {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
-  padding: 32px; border: 2px dashed var(--gray-200); border-radius: 20px; color: var(--gray-400);
+  padding: 32px; border: 2px dashed var(--gray-200); border-radius: 20px; color: var(--muted);
 }
 .po-line {
   position: relative; display: flex; flex-direction: column; align-items: flex-end; gap: 16px;
@@ -113,7 +113,7 @@ button.inv-stat:hover > span, button.inv-stat.is-on > span { opacity: 1; transfo
 }
 .po-total { display: flex; justify-content: flex-end; }
 .po-total__box { display: flex; align-items: center; gap: 16px; padding: 12px 22px; background: var(--accent-soft); border-radius: 999px; }
-.po-total__label { color: var(--dark-2); }
+.po-total__label { color: var(--muted); }
 
 /* Estado de la orden */
 .po-status { border: 1px solid transparent; }
@@ -155,7 +155,7 @@ button.inv-stat:hover > span, button.inv-stat.is-on > span { opacity: 1; transfo
 .receipt__c3 { width: 20%; text-align: center; }
 .receipt__c4 { width: 20%; text-align: right; }
 .receipt__row--head .receipt__c1 { padding-right: 0; }
-.receipt__empty { padding: 16px 0; text-align: center; color: var(--gray-400); font-style: italic; }
+.receipt__empty { padding: 16px 0; text-align: center; color: var(--muted); font-style: italic; }
 .receipt__total { display: flex; justify-content: flex-end; align-items: center; gap: 16px; padding: 16px 24px; border-radius: var(--radius-md); background: var(--accent-soft); color: var(--ink); }
 .receipt__total .label-large { font-weight: 700; }
 .receipt__total-amount { font-family: var(--font-heading); font-size: 24px; line-height: 32px; font-weight: 700; color: var(--accent); }

@@ -4,10 +4,10 @@
     <div class="list-toolbar">
       <div class="search-box">
         <i class="fa-solid fa-magnifying-glass"></i>
-        <input id="search" type="text" placeholder="Buscar por nombre o correo..." autocomplete="off" />
+        <input id="search" type="text" aria-label="Buscar organizaciones" placeholder="Buscar por nombre o correo..." autocomplete="off" />
       </div>
       {{if .Can "Organizations.Update"}}
-      <button id="addOrgBtn" type="button" class="btn btn--primary">
+      <button id="addOrgBtn" type="button" class="btn btn--primary" aria-label="Crear organización">
         <i class="fa-solid fa-plus"></i><span class="orgs-panel__add-text">Crear organización</span>
       </button>
       {{end}}

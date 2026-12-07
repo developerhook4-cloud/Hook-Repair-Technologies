@@ -5,7 +5,7 @@
 <div class="inv-toolbar">
   <div class="search-box inv-toolbar__search">
     <i class="fa-solid fa-magnifying-glass"></i>
-    <input id="search" type="text" placeholder="{{.Placeholder}}" autocomplete="off" />
+    <input id="search" type="text" aria-label="{{.Placeholder}}" placeholder="{{.Placeholder}}" autocomplete="off" />
   </div>
   <div class="inv-toolbar__actions">
     {{if .ProductFilter}}<div id="productFilter"></div>{{end}}
