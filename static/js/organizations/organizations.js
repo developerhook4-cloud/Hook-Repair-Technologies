@@ -238,7 +238,7 @@
            ${input('Ciudad', 'city', a.city)}${input('Estado', 'state', a.state)}
            ${input('País', 'country', a.country || (editing ? '' : 'México'))}
          </div></section>
-         ${buttons('Guardar Organización')}
+         ${buttons(editing ? 'Guardar cambios' : 'Crear organización')}
        </form>`
     );
     const form = m.el.querySelector('form');
@@ -287,7 +287,7 @@
           if (editing) await Hook.put(`${endpoint}/${o.id}`, payload);
           else await Hook.post(endpoint, payload);
           m.close();
-          ui.toast('Cambios guardados');
+          ui.toastSaved(editing);
         } catch (err) {
           ui.error(err, editing ? 'Error al actualizar organización' : 'Error al crear organización');
           return;
@@ -338,7 +338,7 @@
          ${editing ? `<div class="form-field">${ui.ddLabel('Estado', 'ddUserStatus', { className: 'label-normal form-field__label' })}<div id="ddUserStatus"></div></div>` : ''}
          <div class="org-modal__buttons">
            <button type="button" data-close class="btn btn--light btn--lg">Cancelar</button>
-           <button type="submit" data-save class="btn btn--success btn--lg">${editing ? 'Guardar cambios' : 'Crear Empleado'}</button>
+           <button type="submit" data-save class="btn btn--success btn--lg">${editing ? 'Guardar cambios' : 'Crear empleado'}</button>
          </div>
        </form>`,
       'sm'
@@ -380,7 +380,7 @@
           if (editing) await Hook.put(`${endpoint}/${org.id}/users/${user.id}`, Object.assign(body, { active }));
           else await Hook.post(`${endpoint}/${org.id}/users`, body);
           m.close();
-          ui.toast('Cambios guardados');
+          ui.toastSaved(editing);
           if (selected?.id === org.id) userState.refresh();
           load();
         } catch (err) {
@@ -399,7 +399,7 @@
       name: user.name,
       onConfirm: async () => {
         await Hook.del(`${endpoint}/${org.id}/users/${user.id}`);
-        ui.toast('Usuario eliminado');
+        ui.toast('Registro eliminado');
         if (selected?.id === org.id) userState.refresh();
         load();
       },
