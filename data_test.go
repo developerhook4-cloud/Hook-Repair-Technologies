@@ -10,16 +10,11 @@ import (
 
 // Pruebas del Bloque 3 (datos y validaciones): KAN-94, KAN-145, KAN-144 y KAN-95.
 
-// create hace un POST que debe salir bien (200/201) y devuelve el id creado.
+// create hace un POST y devuelve el id de la respuesta 201.
 func (s *shop) create(t *testing.T, path string, body any) string {
 	t.Helper()
 	r := s.app.do(s.Admin, "POST", s.path(path), body)
-	if r.Code != http.StatusOK && r.Code != http.StatusCreated {
-		t.Fatalf("POST %s: %s", path, r)
-	}
-	var out struct{ ID string }
-	r.decode(t, &out)
-	return out.ID
+	return checkMutation(t, r, http.StatusCreated, "")
 }
 
 // productBody arma un producto válido (con una marca nueva: es obligatoria,
@@ -157,6 +152,8 @@ func TestValidaciones_OrganizacionLargosYTelefono(t *testing.T) {
 	r := a.do(plat, "PUT", "/api/organizations/"+s.OrgID, base(map[string]any{
 		"name": "Org " + u + "b", "phone1": "662-123-4567", "phone2": "+52 (662) 765 43.21"}))
 	expect(t, "editar organización con teléfono con guiones", r, http.StatusOK)
+	r = a.do(plat, "GET", "/api/organizations/"+s.OrgID, nil)
+	expect(t, "leer organización actualizada", r, http.StatusOK)
 	var org models.Organization
 	r.decode(t, &org)
 	if org.Phone1 != "6621234567" || org.Phone2 != "6627654321" {
@@ -525,7 +522,7 @@ func TestPlataformaAsignaRolAUsuariosDeOrganizacion(t *testing.T) {
 	// Con roleId queda con ese rol; sin roleId se rechaza (KAN-156).
 	email := "cajero" + unique() + "@ejemplo.com"
 	expect(t, "crear usuario con rol Cajero", a.do(plat, "POST", orgUsers,
-		map[string]any{"name": "Caja", "email": email, "password": testPassword, "roleId": s.roles["Cajero"].ID}), http.StatusNoContent)
+		map[string]any{"name": "Caja", "email": email, "password": testPassword, "roleId": s.roles["Cajero"].ID}), http.StatusCreated)
 	if got := roleOf(email); got != "Cajero" {
 		t.Errorf("el usuario debería quedar como Cajero y es %q", got)
 	}
@@ -546,7 +543,7 @@ func TestPlataformaAsignaRolAUsuariosDeOrganizacion(t *testing.T) {
 	// Editar: cambiar el rol, y un rol ajeno no.
 	id := userID(email)
 	expect(t, "editar rol a Gerente", a.do(plat, "PUT", orgUsers+"/"+id,
-		map[string]any{"name": "Caja", "email": email, "roleId": s.roles["Gerente"].ID}), http.StatusNoContent)
+		map[string]any{"name": "Caja", "email": email, "roleId": s.roles["Gerente"].ID}), http.StatusOK)
 	if got := roleOf(email); got != "Gerente" {
 		t.Errorf("el usuario debería quedar como Gerente y es %q", got)
 	}

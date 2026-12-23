@@ -1,6 +1,9 @@
 package models
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Permisos del sistema (Módulo.Acción).
 const (
@@ -169,4 +172,35 @@ func WithoutPlatformPermissions(perms []string) []string {
 		}
 	}
 	return out
+}
+
+// GetPermissions pagina el catálogo de códigos en orden de declaración por defecto.
+func GetPermissions(platform bool, opts ListOptions) (Page[string], error) {
+	out := Page[string]{Items: []string{}}
+	offset, size, err := opts.window()
+	if err != nil {
+		return out, err
+	}
+	var matches []string
+	q := strings.ToLower(opts.Query)
+	for _, code := range AllPermissions {
+		if (platform || !IsPlatformPermission(code)) && strings.Contains(strings.ToLower(code), q) {
+			matches = append(matches, code)
+		}
+	}
+	switch opts.Sort {
+	case "":
+	case "name":
+		slices.Sort(matches)
+	case "-name":
+		slices.Sort(matches)
+		slices.Reverse(matches)
+	default:
+		return out, Invalid("sort no es válido.")
+	}
+	out.Total = int64(len(matches))
+	if offset < len(matches) {
+		out.Items = matches[offset : offset+min(size, len(matches)-offset)]
+	}
+	return out, nil
 }

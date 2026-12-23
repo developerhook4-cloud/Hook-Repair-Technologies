@@ -3,7 +3,6 @@ package models
 import (
 	"database/sql"
 	"errors"
-	"fmt"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -209,12 +208,12 @@ const productSelect = "SELECT " + productColumns + " FROM " + productFrom
 func scanProduct(sc interface{ Scan(...any) error }) (*Product, error) {
 	var p Product
 	var cat, catName, brand, brandName, sup, supName, img, cond sql.NullString
-	if err := sc.Scan(&p.ID, &p.Name, &cat, &catName, &brand, &brandName, &sup, &supName,
+	if err := sc.Scan(&p.ProductNumber, &p.Name, &cat, &catName, &brand, &brandName, &sup, &supName,
 		&p.Upc, &img, &cond, &p.InStock, &p.StockWarning, &p.MinimumReorderPoint,
 		&p.Price, &p.GeneralSalePrice, &p.DistributorSalePrice, &p.IsSerialized, &p.Active); err != nil {
 		return nil, err
 	}
-	p.ProductNumber, _ = strconv.Atoi(p.ID)
+	p.ID = strconv.Itoa(p.ProductNumber)
 	p.CategoryID, p.CategoryName = nullStr(cat), nullStr(catName)
 	p.BrandID, p.BrandName = nullStr(brand), nullStr(brandName)
 	p.SupplierID, p.SupplierName = nullStr(sup), nullStr(supName)
@@ -471,12 +470,11 @@ func serialsForQuantity(in []string, qty int, productName string) ([]string, err
 
 // makeUPC — '4' + (1 si es serializado, 0 si no) + el id con 10 dígitos.
 func makeUPC(id string, serialized bool) string {
-	n, _ := strconv.ParseInt(id, 10, 64)
 	flag := "0"
 	if serialized {
 		flag = "1"
 	}
-	return fmt.Sprintf("4%s%010d", flag, n)
+	return "4" + flag + strings.Repeat("0", max(0, 10-len(id))) + id
 }
 
 // CreateProduct crea el producto, su UPC, sus modelos, sus series (si es

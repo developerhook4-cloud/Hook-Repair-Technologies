@@ -120,7 +120,7 @@
 
     // ── Carga ───────────────────────────────────────────────────────────
     function loadPermissions() {
-      permissionsRequest ||= Hook.get(`${endpoint}/permissions`).then((perms) => {
+      permissionsRequest ||= Hook.getAllPages(`${endpoint}/permissions`).then((perms) => {
         systemModules = [...new Set(perms.map((p) => p.split('.')[0]).filter(Boolean))];
       }).catch((err) => {
         permissionsRequest = null;

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -85,12 +86,9 @@ func UpdateRoleStatus(c *gin.Context) {
 
 // ListPermissions — GET /permissions
 func ListPermissions(c *gin.Context) {
-	// Organizations.* solo existe en la organización de plataforma.
-	if !currentUser(c).IsPlatform {
-		c.JSON(http.StatusOK, models.WithoutPlatformPermissions(models.AllPermissions))
-		return
-	}
-	c.JSON(http.StatusOK, models.AllPermissions)
+	listResponse(c, "permissions", func(opts models.ListOptions) (models.Page[string], error) {
+		return models.GetPermissions(currentUser(c).IsPlatform, opts)
+	})
 }
 
 // ── Usuarios (empleados): /api/:orgId/users ────────────────────────────
@@ -127,10 +125,11 @@ func CreateUser(c *gin.Context) {
 		respondError(c, err, "user")
 		return
 	}
-	c.JSON(http.StatusCreated, u)
+	mutation(c, http.StatusCreated, u.ID, "Usuario creado correctamente.")
 }
 
-// UpdateUser — PUT /:id (si trae "active" también cambia el estado).
+// UpdateUser — PUT /:id (si trae "active" también cambia el estado, en la misma
+// transacción que los demás campos).
 func UpdateUser(c *gin.Context) {
 	id, ok := idParam(c, "id")
 	if !ok {
@@ -142,7 +141,7 @@ func UpdateUser(c *gin.Context) {
 	}
 	// Misma regla que el PATCH .../status: nadie se desactiva a sí mismo (KAN-145).
 	if in.Active != nil && !*in.Active && id == currentUser(c).ID {
-		problem(c, http.StatusBadRequest, "Invalid user", "No puedes desactivar tu propio usuario.")
+		problem(c, http.StatusBadRequest, "No puedes desactivar tu propio usuario.")
 		return
 	}
 	// Cambiar "active" por este PUT pide el mismo permiso que el PATCH .../status.
@@ -154,19 +153,12 @@ func UpdateUser(c *gin.Context) {
 		respondError(c, err, "user")
 		return
 	}
-	if in.Active != nil && *in.Active != u.Active {
-		if err := models.SetUserStatus(currentUser(c), orgOf(c), id, *in.Active); err != nil {
-			respondError(c, err, "user")
-			return
-		}
-		u, _ = models.GetUser(orgOf(c), id)
-	}
 	// Si el usuario cambió su PROPIA contraseña, la versión de sesiones subió: se
 	// vuelve a guardar la sesión actual para no sacarlo (KAN-143).
-	if strings.TrimSpace(in.Password) != "" {
-		keepSession(c, id)
+	if strings.TrimSpace(in.Password) != "" && !keepSession(c, id) {
+		return
 	}
-	c.JSON(http.StatusOK, u)
+	mutation(c, http.StatusOK, u.ID, "Usuario actualizado correctamente.")
 }
 
 // requireActiveChangePermission responde 403 si la petición cambia el estado
@@ -183,7 +175,7 @@ func requireActiveChangePermission(c *gin.Context, orgID, userID string, active 
 		return false
 	}
 	if *active != current.Active && !currentUser(c).Can(permission) {
-		problem(c, http.StatusForbidden, "Forbidden", "No tienes permiso para activar o desactivar usuarios.")
+		problem(c, http.StatusForbidden, "No tienes permiso para activar o desactivar usuarios.")
 		return false
 	}
 	return true
@@ -200,14 +192,14 @@ func UpdateUserStatus(c *gin.Context) {
 		return
 	}
 	if id == currentUser(c).ID && !active {
-		problem(c, http.StatusBadRequest, "Invalid user", "No puedes desactivar tu propio usuario.")
+		problem(c, http.StatusBadRequest, "No puedes desactivar tu propio usuario.")
 		return
 	}
 	if err := models.SetUserStatus(currentUser(c), orgOf(c), id, active); err != nil {
 		respondError(c, err, "user")
 		return
 	}
-	c.Status(http.StatusNoContent)
+	mutation(c, http.StatusOK, id, "Estado del usuario actualizado correctamente.")
 }
 
 // UpdateProfile — PUT /api/users/me
@@ -225,18 +217,16 @@ func UpdateProfile(c *gin.Context) {
 		return
 	}
 	if err := models.UpdateProfile(currentUser(c).ID, in); err != nil {
-		if err == models.ErrWrongPassword {
+		if errors.Is(err, models.ErrWrongPassword) {
 			loginFailed(ip, email)
-		}
-		if ve, ok := err.(*models.ValidationError); ok {
-			c.JSON(http.StatusBadRequest, gin.H{"message": ve.Msg})
-			return
 		}
 		respondError(c, err, "profile")
 		return
 	}
 	// Cambiar el email o la contraseña sube la versión de sesiones (las demás caen);
 	// esta se vuelve a guardar con la versión nueva para no sacar al usuario.
-	keepSession(c, currentUser(c).ID)
-	c.JSON(http.StatusOK, gin.H{"message": "Perfil actualizado exitosamente."})
+	id := currentUser(c).ID
+	if keepSession(c, id) {
+		mutation(c, http.StatusOK, id, "Perfil actualizado exitosamente.")
+	}
 }

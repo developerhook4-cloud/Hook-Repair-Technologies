@@ -124,7 +124,9 @@ func migrateLegacyPhones() {
 		if err != nil {
 			log.Fatalf("Error copiando los teléfonos de %s: %v", o.table, err)
 		}
-		if n, _ := res.RowsAffected(); n > 0 {
+		if n, err := res.RowsAffected(); err != nil {
+			log.Printf("No se pudo contar los teléfonos copiados de %s: %v", o.table, err)
+		} else if n > 0 {
 			log.Printf("Migración aplicada: %d teléfonos copiados de %s a phones", n, o.table)
 		}
 	}

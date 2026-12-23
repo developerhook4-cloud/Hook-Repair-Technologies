@@ -86,7 +86,7 @@ revisar también los mensajes del driver.
 go test ./db -run '^TestPoolAfterIdle$' -count=1 -v -timeout 12m
 ```
 
-## Listados de la API
+## Respuestas de la API
 
 Los listados de inventario, configuración y organizaciones devuelven `{items, total}`.
 `total` cuenta las filas que coinciden con los filtros antes de paginar. `page`
@@ -99,6 +99,14 @@ Los campos de orden dependen del listado. En los recursos con estado activo,
 e `isSerialized` para los selectores. Los IMEI de un producto se consultan en
 `/api/:orgId/products/:id`. `/api/:orgId/inventory/movements` acepta `productId`
 y `/api/:orgId/goods-receipts` acepta `purchaseOrderId`.
+`/api/:orgId/roles/permissions` devuelve los códigos de permiso en el mismo
+formato paginado.
+
+Las mutaciones de recursos devuelven `{id, message}` con 201 al crear o 200 al
+actualizar, cambiar estado o eliminar. Usa GET para consultar el recurso completo.
+La API de sesión devuelve `{user}` al iniciar o consultar la sesión y 204 al cerrarla.
+Los errores de la API usan `application/problem+json` con `type`, `title`, `status` y
+`detail`. El título y el detalle están en español.
 
 ## Railway
 
@@ -110,9 +118,6 @@ y `/api/:orgId/goods-receipts` acepta `purchaseOrderId`.
   login) y `X-Forwarded-Host`. Vacía = no se confía en nadie: se usa la IP de la
   conexión y nadie puede falsear la suya, pero tras Railway todos los clientes
   compartirían la IP del proxy; en producción se avisa en el log al arrancar.
-- `LOG_PROXY_DEBUG=1` (temporal): anota en el log, por petición a `/health`,
-  `RemoteIP`, `X-Forwarded-For` y `X-Real-IP` para saber qué poner en
-  `TRUSTED_PROXIES`. Quitar al terminar.
 - Railway detecta `go.mod` y compila solo. `PORT` lo pone Railway.
 - Despliegue continuo: cada push a `main` se despliega solo, pero Railway
   espera a que el CI de GitHub (`test`) pase (*Wait for CI*). Si el CI falla,

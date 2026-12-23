@@ -53,15 +53,23 @@ func likeColumns(columns ...string) []string {
 
 type rowScanner = interface{ Scan(...any) error }
 
-func readPage[T any](opts ListOptions, src listSource, scan func(rowScanner) (*T, error), args ...any) (Page[T], error) {
-	result := Page[T]{Items: []T{}}
-	size := min(MaxPageSize, opts.PageSize)
+func (opts ListOptions) window() (offset, size int, err error) {
+	size = min(MaxPageSize, opts.PageSize)
 	if size <= 0 {
 		size = DefaultPageSize
 	}
 	page := max(1, opts.Page)
 	if page-1 > int(^uint(0)>>1)/size {
-		return result, Invalid("page fuera de rango.")
+		return 0, 0, Invalid("page fuera de rango.")
+	}
+	return (page - 1) * size, size, nil
+}
+
+func readPage[T any](opts ListOptions, src listSource, scan func(rowScanner) (*T, error), args ...any) (Page[T], error) {
+	result := Page[T]{Items: []T{}}
+	offset, size, err := opts.window()
+	if err != nil {
+		return result, err
 	}
 	key := opts.Sort
 	if key == "" {
@@ -103,7 +111,6 @@ func readPage[T any](opts ListOptions, src listSource, scan func(rowScanner) (*T
 	if err := db.DB.QueryRow("SELECT COUNT(*) FROM "+countFrom+" WHERE "+conditions, args...).Scan(&result.Total); err != nil {
 		return result, err
 	}
-	offset := (page - 1) * size
 	if int64(offset) >= result.Total {
 		return result, nil
 	}

@@ -158,7 +158,7 @@ func TestCRMRejectsConcurrentDuplicateContacts(t *testing.T) {
 			successes := 0
 			for range requests {
 				r := <-results
-				if r.Code == http.StatusOK {
+				if r.Code == http.StatusCreated {
 					successes++
 				} else {
 					expect(t, "creación concurrente duplicada", r, http.StatusConflict)
