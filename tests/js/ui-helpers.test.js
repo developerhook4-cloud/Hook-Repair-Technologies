@@ -185,7 +185,9 @@ test('date y dateTime devuelven vacío sin valor y el texto original si no es fe
   assert.equal(ui.dateTime('tampoco'), 'tampoco');
   assert.equal(ui.date('2026-11-04T12:00:00'), '04/11/2026');
   assert.equal(ui.date(new Date(2026, 0, 2, 12)), '02/01/2026');
-  assert.match(ui.dateTime('2026-11-04T12:00:00Z'), /2026/);
+  assert.equal(ui.date('2026-11-04'), '04/11/2026');
+  assert.equal(ui.dateTime('2026-11-04T09:05:00'), '04/11/2026 09:05');
+  assert.equal(ui.dateTime(new Date(2026, 0, 2, 23, 59)), '02/01/2026 23:59');
 });
 
 test('usa singular y plural al pedir IMEI o números de serie', () => {

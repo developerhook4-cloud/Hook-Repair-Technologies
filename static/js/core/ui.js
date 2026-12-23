@@ -102,21 +102,24 @@
     }, 0);
   };
 
+  const twoDigits = (n) => String(n).padStart(2, '0');
+
+  /** Una fecha sin hora ("2026-11-04") es ese día local; new Date la tomaría como UTC. */
+  const parseDate = (value) => new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00` : value);
+
   /** Fecha → "04/11/2026" (zona local). */
   ui.date = function (value) {
     if (!value) return '';
-    const date = new Date(value);
+    const date = parseDate(value);
     if (isNaN(date)) return String(value);
-    const day = String(date.getDate()).padStart(2, '0');
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    return `${day}/${month}/${String(date.getFullYear()).padStart(4, '0')}`;
+    return `${twoDigits(date.getDate())}/${twoDigits(date.getMonth() + 1)}/${String(date.getFullYear()).padStart(4, '0')}`;
   };
 
-  /** Fecha y hora ISO → "04 nov 2026, 14:30". */
-  ui.dateTime = function (iso) {
-    if (!iso) return '';
-    const d = new Date(iso);
-    if (isNaN(d)) return String(iso);
-    return d.toLocaleString('es-MX', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  /** Fecha y hora → "04/11/2026 14:30" (zona local). */
+  ui.dateTime = function (value) {
+    if (!value) return '';
+    const date = parseDate(value);
+    if (isNaN(date)) return String(value);
+    return `${ui.date(date)} ${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}`;
   };
 })();
