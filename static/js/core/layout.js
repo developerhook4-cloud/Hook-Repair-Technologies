@@ -64,7 +64,6 @@
       const backward = e.key === 'ArrowUp' || e.key === 'ArrowLeft';
       if (e.key === 'Escape' && index >= 0 && toggle.getClientRects().length) {
         e.preventDefault();
-        if (!root.classList.contains('sidebar-shrink')) setCollapsed(true);
         toggle.focus();
       } else if ((forward || backward) && (index >= 0 || e.target === toggle)) {
         e.preventDefault();
@@ -95,7 +94,8 @@
       if (!userbar.contains(e.target)) setOpen(false);
     });
     userbar.addEventListener('focusout', (e) => {
-      if (!userbar.contains(e.relatedTarget)) setOpen(false);
+      // Sin relatedTarget (clic en Safari, cambio de ventana) decide el clic de fuera.
+      if (e.relatedTarget && !userbar.contains(e.relatedTarget)) setOpen(false);
     });
     userbar.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape' || menu.inert) return;

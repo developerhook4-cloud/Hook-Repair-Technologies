@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"log"
 	"net/http"
 	"strings"
 	"sync"
@@ -171,7 +172,7 @@ func Login(c *gin.Context) {
 			return
 		}
 		loginFailed(ip, email)
-		problem(c, http.StatusUnauthorized, "Invalid credentials", "El email o la contraseña no son válidos.")
+		problem(c, http.StatusUnauthorized, "El email o la contraseña no son válidos.")
 		return
 	}
 	loginSucceeded(email, ip)
@@ -183,7 +184,7 @@ func Login(c *gin.Context) {
 }
 
 func tooManyLogins(c *gin.Context) {
-	problem(c, http.StatusTooManyRequests, "Too many requests", "Demasiados intentos fallidos. Espera unos minutos e intenta de nuevo.")
+	problem(c, http.StatusTooManyRequests, "Demasiados intentos fallidos. Espera unos minutos e intenta de nuevo.")
 }
 
 // Me — GET /api/auth/me (y POST /api/auth/refresh-token por compatibilidad):
@@ -191,7 +192,7 @@ func tooManyLogins(c *gin.Context) {
 func Me(c *gin.Context) {
 	u := currentUser(c)
 	if u == nil {
-		problem(c, http.StatusUnauthorized, "Unauthorized", "Se requiere una sesión válida.")
+		problem(c, http.StatusUnauthorized, "Se requiere una sesión válida.")
 		return
 	}
 	c.JSON(http.StatusOK, sessionResponse(u))
@@ -205,20 +206,26 @@ func endSession(c *gin.Context) error {
 	if u := currentUser(c); u != nil {
 		err = models.InvalidateSessions(u.ID)
 	}
-	_ = auth.Logout(c.Writer, c.Request)
-	return err
+	return errors.Join(err, auth.Logout(c.Writer, c.Request))
 }
 
 // keepSession vuelve a guardar la sesión actual con la versión de sesiones
 // vigente. Se usa cuando el usuario cambia su PROPIA contraseña: sube la versión
 // (las demás sesiones caen) pero esta no debe caerse.
-func keepSession(c *gin.Context, userID string) {
+func keepSession(c *gin.Context, userID string) bool {
 	if u := currentUser(c); u == nil || u.ID != userID {
-		return
+		return true
 	}
-	if v, err := models.SessionVersion(userID); err == nil {
-		_ = auth.Login(c.Writer, c.Request, userID, v)
+	v, err := models.SessionVersion(userID)
+	if err == nil {
+		err = auth.Login(c.Writer, c.Request, userID, v)
 	}
+	if err != nil {
+		log.Printf("Renovar sesión del usuario %s: %v", userID, err)
+		problem(c, http.StatusInternalServerError, "Los cambios se guardaron, pero no se pudo renovar la sesión. Vuelve a iniciar sesión.")
+		return false
+	}
+	return true
 }
 
 // Logout — POST /api/auth/logout.
@@ -227,7 +234,7 @@ func Logout(c *gin.Context) {
 		respondError(c, err, "logout")
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"mensaje": "Sesión cerrada correctamente."})
+	c.Status(http.StatusNoContent)
 }
 
 // LogoutPage — POST /logout (formulario del menú de usuario, sin JavaScript):

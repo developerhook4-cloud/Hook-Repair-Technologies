@@ -314,7 +314,9 @@ func reactivateModel(orgID, id string) error {
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n > 0 {
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n > 0 {
 		return nil
 	}
 	var brandActive bool

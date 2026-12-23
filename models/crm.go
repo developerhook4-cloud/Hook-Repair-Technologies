@@ -103,7 +103,8 @@ type ClientRequest struct {
 	// Phones — teléfonos múltiples (KAN-101). Si no viene, se usan phone1 / phone2.
 	Phones []Phone `json:"phones"`
 
-	phones []Phone // lista ya validada (la llena validate)
+	phones       []Phone         // lista ya validada (la llena validate)
+	storedPhones map[string]bool // teléfonos ya guardados (solo al editar)
 }
 
 func strVal(p *string) string {
@@ -113,16 +114,19 @@ func strVal(p *string) string {
 	return strings.TrimSpace(*p)
 }
 
+// maxClientNameLen — igual que MAX_CLIENT_NAME en static/js/settings/clients-form.js.
+const maxClientNameLen = 150
+
 // validate — reglas del cliente.
 func (r *ClientRequest) validate() error {
 	name := strVal(r.Name)
-	if name == "" || runeLen(name) > 200 {
-		return Invalid("El nombre debe tener entre 1 y 200 caracteres.")
+	if name == "" || runeLen(name) > maxClientNameLen {
+		return Invalid("El nombre debe tener entre 1 y %d caracteres.", maxClientNameLen)
 	}
 	// Los teléfonos se guardan solo con dígitos (y "+" al inicio): KAN-145.
 	var err error
 	r.phones, err = resolvePhones(r.Phones, strVal(r.Phone1), strVal(r.Phone2),
-		phoneRules{required: true, label1: "teléfono", label2: "celular", kind2: "celular"})
+		phoneRules{required: true, label1: "teléfono", label2: "celular", kind2: "celular", stored: r.storedPhones})
 	if err != nil {
 		return err
 	}
@@ -354,11 +358,15 @@ func CreateClient(orgID string, r ClientRequest) (*Client, error) {
 
 // UpdateClient edita un cliente.
 func UpdateClient(orgID, id string, r ClientRequest) (*Client, error) {
+	var err error
+	if r.storedPhones, err = storedPhoneDigits(ownerCustomer, id); err != nil {
+		return nil, err
+	}
 	if err := r.validate(); err != nil {
 		return nil, err
 	}
 	args := append(r.args(), id, orgID)
-	err := withTx(func(tx *sql.Tx) error {
+	err = withTx(func(tx *sql.Tx) error {
 		if err := clientIdentity.check(tx, orgID, id, strVal(r.Name), strVal(r.Phone1)); err != nil {
 			return err
 		}
@@ -399,7 +407,8 @@ type SupplierRequest struct {
 	// Phones — teléfonos múltiples (KAN-101). Si no viene, se usan phone1 / phone2.
 	Phones []Phone `json:"phones"`
 
-	phones []Phone // lista ya validada (la llena validate)
+	phones       []Phone         // lista ya validada (la llena validate)
+	storedPhones map[string]bool // teléfonos ya guardados (solo al editar)
 }
 
 func (r *SupplierRequest) validate() error {
@@ -410,7 +419,7 @@ func (r *SupplierRequest) validate() error {
 	// Los teléfonos se guardan solo con dígitos (y "+" al inicio): KAN-145.
 	var err error
 	r.phones, err = resolvePhones(r.Phones, strVal(r.Phone1), strVal(r.Phone2),
-		phoneRules{required: true, label1: "teléfono", label2: "teléfono alternativo", kind2: "fijo"})
+		phoneRules{required: true, label1: "teléfono", label2: "teléfono alternativo", kind2: "fijo", stored: r.storedPhones})
 	if err != nil {
 		return err
 	}
@@ -499,10 +508,14 @@ func CreateSupplier(orgID string, r SupplierRequest) (*Supplier, error) {
 
 // UpdateSupplier edita un proveedor.
 func UpdateSupplier(orgID, id string, r SupplierRequest) (*Supplier, error) {
+	var err error
+	if r.storedPhones, err = storedPhoneDigits(ownerSupplier, id); err != nil {
+		return nil, err
+	}
 	if err := r.validate(); err != nil {
 		return nil, err
 	}
-	err := withTx(func(tx *sql.Tx) error {
+	err = withTx(func(tx *sql.Tx) error {
 		if err := supplierIdentity.check(tx, orgID, id, strVal(r.Name), strVal(r.Email)); err != nil {
 			return err
 		}

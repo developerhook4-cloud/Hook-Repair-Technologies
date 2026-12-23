@@ -89,7 +89,9 @@ func TestCodigoPostal_ColoniaEnOrganizacionYCliente(t *testing.T) {
 	// Organización: crear por plataforma, editar desde Configuración y leer.
 	u := unique()
 	r := a.do(plat, "POST", "/api/organizations", map[string]any{"name": "Org " + u, "email": "org" + u + "@ejemplo.com", "address": addr})
-	expect(t, "crear organización con colonia", r, http.StatusCreated)
+	id := checkMutation(t, r, http.StatusCreated, "")
+	r = a.do(plat, "GET", "/api/organizations/"+id, nil)
+	expect(t, "leer organización con colonia", r, http.StatusOK)
 	var org models.Organization
 	r.decode(t, &org)
 	if org.Address.Neighborhood != "Roma Norte" {

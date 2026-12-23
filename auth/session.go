@@ -58,7 +58,7 @@ func InitStore() {
 // Login guarda en la sesión el id del usuario y su versión de sesiones
 // (users.session_version): si luego cambia en la base, la cookie deja de valer.
 func Login(w http.ResponseWriter, r *http.Request, userID string, version int64) error {
-	s, _ := Store.Get(r, SessionName)
+	s := newSession()
 	s.Values["user_id"] = userID
 	s.Values["sv"] = version
 	return s.Save(r, w)
@@ -67,10 +67,15 @@ func Login(w http.ResponseWriter, r *http.Request, userID string, version int64)
 // Logout borra la sesión (la cookie del navegador). Invalidar las demás
 // cookies del usuario es aparte: models.InvalidateSessions.
 func Logout(w http.ResponseWriter, r *http.Request) error {
-	s, _ := Store.Get(r, SessionName)
-	s.Values = map[any]any{}
+	s := newSession()
 	s.Options.MaxAge = -1
 	return s.Save(r, w)
+}
+
+func newSession() *sessions.Session {
+	s := sessions.NewSession(Store, SessionName)
+	*s.Options = *Store.Options
+	return s
 }
 
 // UserID devuelve el id guardado en la sesión ("" si no hay sesión).
