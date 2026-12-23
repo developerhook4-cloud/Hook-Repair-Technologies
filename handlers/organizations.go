@@ -37,7 +37,7 @@ func CreateOrganization(c *gin.Context) {
 	if !bindJSON(c, &in) {
 		return
 	}
-	o, err := models.CreateOrganization(in)
+	o, err := models.CreateOrganization(currentUser(c), in)
 	if err != nil {
 		respondError(c, err, "organization")
 		return
@@ -55,7 +55,7 @@ func UpdateOrganization(c *gin.Context) {
 	if !bindJSON(c, &in) {
 		return
 	}
-	o, err := models.UpdateOrganization(id, in)
+	o, err := models.UpdateOrganization(currentUser(c), id, in)
 	if err != nil {
 		respondError(c, err, "organization")
 		return
@@ -73,7 +73,7 @@ func UpdateOrganizationStatus(c *gin.Context) {
 	if !ok {
 		return
 	}
-	o, err := models.SetOrganizationStatus(id, active)
+	o, err := models.SetOrganizationStatus(currentUser(c), id, active)
 	if err != nil {
 		respondError(c, err, "organization")
 		return
@@ -206,7 +206,7 @@ func UpdateMyOrganization(c *gin.Context) {
 	if !bindJSON(c, &in) {
 		return
 	}
-	o, err := models.UpdateOrganization(currentUser(c).OrganizationID, in)
+	o, err := models.UpdateOrganization(currentUser(c), orgOf(c), in)
 	if err != nil {
 		respondError(c, err, "organization")
 		return

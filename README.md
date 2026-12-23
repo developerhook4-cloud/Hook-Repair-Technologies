@@ -197,6 +197,19 @@ a `/api/*` y `POST /logout` deben traer `Origin` (o `Referer`) del mismo host; s
 `GET /logout` ya no cierra sesión: salir es `POST /logout` o `POST /api/auth/logout`.
 En producción (Railway o `APP_ENV=production`) la cookie es siempre `Secure` y se envía HSTS.
 
+### Bitácora
+
+`audit_log` guarda quién entró, qué cambió y cuándo; se consulta en
+`GET /api/:orgId/audit` (`entity` filtra por tipo de registro) y en
+Configuración → Organización → Bitácora, con el permiso `Audit.View`.
+
+- Cada cambio y su registro van en la misma transacción: si la bitácora falla, el cambio se revierte.
+  Para registrar una acción nueva usa `recordAudit` (`models/audit.go`) dentro de `withTx`.
+- Nunca guarda contraseñas: solo anota que cambiaron. Un intento de entrar con un correo
+  desconocido se registra sin el texto escrito y solo lo ve la plataforma.
+- Un taller ve los cambios que hizo la plataforma en su organización, sin la IP de quien los hizo.
+- No hay ruta para editarla ni borrarla, y no se depura sola.
+
 ### Bajas de marcas y registros duplicados
 
 `GET /api/{orgId}/brands/{id}/delete-impact` devuelve `{modelCount}`. El conteo

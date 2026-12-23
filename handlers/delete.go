@@ -18,7 +18,7 @@ func catalogDelete(kind, what, message string) gin.HandlerFunc {
 		if !ok {
 			return
 		}
-		if err := models.DeleteCatalogRecord(kind, orgOf(c), id); err != nil {
+		if err := models.DeleteCatalogRecord(currentUser(c), kind, orgOf(c), id); err != nil {
 			respondError(c, err, what)
 			return
 		}
@@ -64,7 +64,7 @@ func DeleteBrand(c *gin.Context) {
 		}
 		expected = &count
 	}
-	if err := models.DeleteBrand(orgOf(c), id, expected); err != nil {
+	if err := models.DeleteBrand(currentUser(c), orgOf(c), id, expected); err != nil {
 		respondError(c, err, "brand")
 		return
 	}
@@ -133,7 +133,7 @@ func UpdatePurchaseOrderStatus(c *gin.Context) {
 	if !bindJSON(c, &in) {
 		return
 	}
-	out, err := models.UpdatePurchaseOrderStatus(orgOf(c), id, in)
+	out, err := models.UpdatePurchaseOrderStatus(currentUser(c), orgOf(c), id, in)
 	if err != nil {
 		respondError(c, err, "purchase order")
 		return

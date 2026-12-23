@@ -182,6 +182,7 @@ func LoadUser() gin.HandlerFunc {
 			u, err := models.GetSessionUser(id)
 			switch {
 			case err == nil && u.SessionVersion == version:
+				u.IP = c.ClientIP()
 				c.Set(ctxUser, u)
 				if err := auth.Touch(c.Writer, c.Request); err != nil {
 					log.Printf("Renovar cookie de sesión del usuario %s: %v", id, err)

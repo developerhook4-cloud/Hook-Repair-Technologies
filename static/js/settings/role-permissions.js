@@ -15,6 +15,7 @@
     Services: 'Servicios',
     RepairStatus: 'Estado de reparaciones',
     Reports: 'Reportes',
+    Audit: 'Bitácora',
   };
   const actions = { View: 'Ver', Update: 'Editar', Delete: 'Eliminar' };
   const fold = (key) => key.toLowerCase();

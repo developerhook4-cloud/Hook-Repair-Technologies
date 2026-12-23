@@ -27,6 +27,7 @@ type Movement struct {
 	PreviousStock int       `json:"previousStock"`
 	CurrentStock  int       `json:"currentStock"`
 	Reason        *string   `json:"reason"`
+	CreatedBy     string    `json:"createdBy"` // nombre; vacío en los anteriores a la bitácora
 	CreatedAtUtc  time.Time `json:"createdAtUtc"`
 }
 
@@ -55,16 +56,16 @@ func canonicalMovementType(t string) string {
 }
 
 const movementColumns = `mv.id, mv.product_id, COALESCE(p.name, ''), mv.type, mv.quantity,
-	       mv.previous_stock, mv.current_stock, mv.reason, mv.created_at`
+	       mv.previous_stock, mv.current_stock, mv.reason, COALESCE(cu.name, ''), mv.created_at`
 const movementTable = "inventory_movements mv"
-const movementJoin = " LEFT JOIN products p ON p.id = mv.product_id"
+const movementJoin = " LEFT JOIN products p ON p.id = mv.product_id LEFT JOIN users cu ON cu.id = mv.created_by"
 const movementFrom = movementTable + movementJoin
 const movementSelect = "SELECT " + movementColumns + " FROM " + movementFrom
 
 func scanMovement(sc interface{ Scan(...any) error }) (*Movement, error) {
 	var m Movement
 	var reason sql.NullString
-	if err := sc.Scan(&m.ID, &m.ProductID, &m.ProductName, &m.Type, &m.Quantity, &m.PreviousStock, &m.CurrentStock, &reason, &m.CreatedAtUtc); err != nil {
+	if err := sc.Scan(&m.ID, &m.ProductID, &m.ProductName, &m.Type, &m.Quantity, &m.PreviousStock, &m.CurrentStock, &reason, &m.CreatedBy, &m.CreatedAtUtc); err != nil {
 		return nil, err
 	}
 	m.Reason = nullStr(reason)
@@ -87,10 +88,10 @@ func GetMovements(orgID, productID string, opts ListOptions) (Page[Movement], er
 	return readPage(opts, listSource{
 		columns: movementColumns, from: from, countFrom: movementTable,
 		where:  where,
-		search: likeColumns("p.name", "mv.type", typeLabel, "mv.reason", "DATE_FORMAT(mv.created_at, '%d/%m/%Y')", "DATE_FORMAT(mv.created_at, '%Y-%m-%d')"),
+		search: likeColumns("p.name", "mv.type", typeLabel, "mv.reason", "cu.name", "DATE_FORMAT(mv.created_at, '%d/%m/%Y')", "DATE_FORMAT(mv.created_at, '%Y-%m-%d')"),
 		sorts: map[string]string{
 			"id": "mv.id", "product": "COALESCE(p.name, '')", "quantity": "mv.quantity", "type": typeLabel,
-			"previousStock": "mv.previous_stock", "currentStock": "mv.current_stock", "date": "mv.created_at",
+			"previousStock": "mv.previous_stock", "currentStock": "mv.current_stock", "date": "mv.created_at", "createdBy": "COALESCE(cu.name, '')",
 		},
 		defaultSort: "-date", id: "mv.id",
 	}, scanMovement, args...)
@@ -105,10 +106,25 @@ func GetMovement(orgID, id string) (*Movement, error) {
 	return m, err
 }
 
+// stockMovement — fila nueva de inventory_movements.
+type stockMovement struct {
+	orgID, productID, userID, kind string
+	quantity, previous, current    int
+	reason                         any
+	at                             time.Time
+}
+
+func insertMovement(tx *sql.Tx, m stockMovement) (string, error) {
+	return insert(tx, `INSERT INTO inventory_movements
+		(organization_id, product_id, type, quantity, previous_stock, current_stock, reason, created_by, created_at)
+		VALUES (?,?,?,?,?,?,?,?,?)`,
+		m.orgID, m.productID, m.kind, m.quantity, m.previous, m.current, m.reason, m.userID, m.at)
+}
+
 // CreateMovement — reglas:
 // entrada suma, salida resta, ajuste suma la cantidad (puede ser negativa).
 // El stock nunca queda negativo. El producto se bloquea mientras se mueve.
-func CreateMovement(orgID string, r MovementRequest) (*Movement, error) {
+func CreateMovement(actor *SessionUser, orgID string, r MovementRequest) (*Movement, error) {
 	if !IsID(r.ProductID) {
 		return nil, Invalid("El producto es obligatorio.")
 	}
@@ -167,11 +183,15 @@ func CreateMovement(orgID string, r MovementRequest) (*Movement, error) {
 		if _, err := tx.Exec(`UPDATE products SET in_stock = ? WHERE id = ?`, next, r.ProductID); err != nil {
 			return err
 		}
-		id, err = insert(tx, `INSERT INTO inventory_movements
-			(organization_id, product_id, type, quantity, previous_stock, current_stock, reason, created_at)
-			VALUES (?,?,?,?,?,?,?,?)`,
-			orgID, r.ProductID, t, r.Quantity, stock, next, trimOrNil(r.Reason), time.Now().UTC())
-		return err
+		id, err = insertMovement(tx, stockMovement{
+			orgID: orgID, productID: r.ProductID, userID: actor.ID, kind: t,
+			quantity: r.Quantity, previous: stock, current: int(next), reason: trimOrNil(r.Reason), at: time.Now().UTC(),
+		})
+		if err != nil {
+			return err
+		}
+		return recordAudit(tx, actor, auditEvent{orgID: orgID, action: AuditCreate, entity: auditMovements, id: id, target: name,
+			detail: map[string]any{"type": t, "quantity": r.Quantity, "stock": auditChange{From: stock, To: next}}})
 	})
 	if err != nil {
 		return nil, err

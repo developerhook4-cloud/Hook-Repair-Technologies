@@ -24,6 +24,21 @@
 {{template "settings-card-end" .}}
 {{template "layout-end" .}}{{end}}
 
+{{define "settings-audit"}}{{template "layout-start" .}}
+{{template "settings-card-start" .}}
+  <h2 class="heading-5 page-title">Bitácora</h2>
+  <div class="list-toolbar">
+    <div class="search-box search-box--wide">
+      <i class="fa-solid fa-magnifying-glass"></i>
+      <input id="search" type="text" aria-label="Buscar por usuario, registro o IP" placeholder="Buscar por usuario, registro o IP" autocomplete="off" />
+    </div>
+    <div id="entityFilter" class="audit-filter"></div>
+  </div>
+  <div id="table"></div>
+  <div id="pager"></div>
+{{template "settings-card-end" .}}
+{{template "layout-end" .}}{{end}}
+
 {{define "settings-users"}}{{template "layout-start" .}}
 {{template "settings-card-start" .}}
   {{template "list-toolbar" dict "Title" "Gestionar usuarios" "Placeholder" "Buscar por nombre o correo" "Button" "Crear usuario" "Wide" true}}

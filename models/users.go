@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"log"
+	"maps"
 	"os"
 	"strings"
 	"sync"
@@ -200,7 +201,14 @@ func CreateUser(actor *SessionUser, orgID string, r SaveUserRequest) (*User, err
 		var err error
 		id, err = insert(tx, `INSERT INTO users (organization_id, role_id, name, email, password_hash, active)
 			VALUES (?,?,?,?,?,?)`, orgID, r.RoleID, r.Name, r.Email, hash, active)
-		return err
+		if err != nil {
+			return err
+		}
+		created, err := getUser(tx, orgID, id)
+		if err != nil {
+			return err
+		}
+		return recordAudit(tx, actor, auditEvent{orgID: orgID, action: AuditCreate, entity: auditUsers, id: id, target: created.Name, detail: created.auditFields()})
 	})
 	if err != nil {
 		if IsUniqueViolation(err) {
@@ -252,7 +260,19 @@ func UpdateUser(actor *SessionUser, orgID, userID, statusPermission string, r Sa
 		if err := lockOrganization(tx, orgID); err != nil {
 			return err
 		}
-		return updateUserLocked(tx, actor, orgID, userID, statusPermission, hash, r)
+		before, err := getUser(tx, orgID, userID)
+		if err != nil {
+			return err
+		}
+		if err := updateUserLocked(tx, actor, orgID, before, statusPermission, hash, r); err != nil {
+			return err
+		}
+		after, err := getUser(tx, orgID, userID)
+		if err != nil {
+			return err
+		}
+		return recordAudit(tx, actor, auditEvent{orgID: orgID, action: AuditUpdate, entity: auditUsers, id: userID, target: after.Name,
+			detail: withPasswordChange(auditDiff(before.auditFields(), after.auditFields()), hash != "")})
 	})
 	if IsUniqueViolation(err) {
 		return nil, errEmailUnavailable
@@ -265,11 +285,8 @@ func UpdateUser(actor *SessionUser, orgID, userID, statusPermission string, r Sa
 
 // updateUserLocked comprueba y guarda los cambios, ya con lockOrganization
 // tomado. hash es el de la contraseña nueva, o "" si no cambia.
-func updateUserLocked(tx *sql.Tx, actor *SessionUser, orgID, userID, statusPermission, hash string, r SaveUserRequest) error {
-	current, err := getUser(tx, orgID, userID)
-	if err != nil {
-		return err
-	}
+func updateUserLocked(tx *sql.Tx, actor *SessionUser, orgID string, current *User, statusPermission, hash string, r SaveUserRequest) error {
+	userID := current.ID
 	if err := ensureCanTouchUser(tx, actor, orgID, current); err != nil {
 		return err
 	}
@@ -326,26 +343,44 @@ func updateUserLocked(tx *sql.Tx, actor *SessionUser, orgID, userID, statusPermi
 }
 
 // lockTouchableUser toma el candado de la organización y comprueba que el actor
-// pueda modificar al usuario con el rol que tiene en ese momento.
-func lockTouchableUser(tx *sql.Tx, actor *SessionUser, orgID, userID string) error {
+// pueda modificar al usuario con el rol que tiene en ese momento. Lo devuelve.
+func lockTouchableUser(tx *sql.Tx, actor *SessionUser, orgID, userID string) (*User, error) {
 	if err := lockOrganization(tx, orgID); err != nil {
-		return err
+		return nil, err
 	}
 	u, err := getUser(tx, orgID, userID)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return ensureCanTouchUser(tx, actor, orgID, u)
+	return u, ensureCanTouchUser(tx, actor, orgID, u)
+}
+
+func (u *User) auditFields() map[string]any {
+	return map[string]any{"name": u.Name, "email": u.Email, "role": u.RoleName, "active": u.Active}
+}
+
+// withPasswordChange anota en el detalle que cambió la contraseña, sin su valor.
+func withPasswordChange(detail map[string]any, changed bool) map[string]any {
+	if !changed {
+		return detail
+	}
+	out := maps.Clone(detail)
+	out["password"] = true
+	return out
 }
 
 // SetUserStatus activa o desactiva un usuario.
 func SetUserStatus(actor *SessionUser, orgID, userID string, active bool) error {
 	// La comprobación y el cambio se serializan con los cambios de rol (KAN-154).
 	return withTx(func(tx *sql.Tx) error {
-		if err := lockTouchableUser(tx, actor, orgID, userID); err != nil {
+		user, err := lockTouchableUser(tx, actor, orgID, userID)
+		if err != nil {
 			return err
 		}
-		return setUserActiveLocked(tx, orgID, userID, active)
+		if err := setUserActiveLocked(tx, orgID, userID, active); err != nil {
+			return err
+		}
+		return recordAudit(tx, actor, auditEvent{orgID: orgID, action: statusAction(active), entity: auditUsers, id: userID, target: user.Name})
 	})
 }
 
@@ -420,10 +455,16 @@ func UpdateProfile(session *SessionUser, r UpdateProfileRequest) (int64, error) 
 	}
 	newPassword := r.NewPassword != nil && strings.TrimSpace(*r.NewPassword) != ""
 	if email == session.Email && !newPassword {
-		return session.SessionVersion, updateOwnUser(session, session.SessionVersion, `name=?`, name)
+		detail := auditDiff(map[string]any{"name": session.Name}, map[string]any{"name": name})
+		return session.SessionVersion, updateOwnUser(session, session.SessionVersion, detail, `name=?`, name)
 	}
 	// La contraseña actual se comprueba antes de revelar si el correo ya existe.
 	if err := checkOwnPassword(session.ID, r.OldPassword, newPassword); err != nil {
+		if errors.Is(err, ErrWrongPassword) {
+			if auditErr := recordOwnAudit(db.DB, session, AuditWrongPassword, nil); auditErr != nil {
+				return 0, auditErr
+			}
+		}
 		return 0, err
 	}
 	if email != session.Email {
@@ -443,7 +484,8 @@ func UpdateProfile(session *SessionUser, r UpdateProfileRequest) (int64, error) 
 		set, args = set+`, password_hash=?`, append(args, hash)
 	}
 	version := session.SessionVersion + 1
-	err := updateOwnUser(session, version, set, args...)
+	detail := auditDiff(map[string]any{"name": session.Name, "email": session.Email}, map[string]any{"name": name, "email": email})
+	err := updateOwnUser(session, version, withPasswordChange(detail, newPassword), set, args...)
 	if IsUniqueViolation(err) {
 		return 0, errEmailUnavailable
 	}
@@ -451,19 +493,21 @@ func UpdateProfile(session *SessionUser, r UpdateProfileRequest) (int64, error) 
 }
 
 // updateOwnUser guarda los campos de `set` y deja la versión de sesiones en
-// newVersion, solo si la sesión que lo pide sigue vigente.
-func updateOwnUser(session *SessionUser, newVersion int64, set string, args ...any) error {
+// newVersion, solo si la sesión que lo pide sigue vigente. detail va a la bitácora.
+func updateOwnUser(session *SessionUser, newVersion int64, detail map[string]any, set string, args ...any) error {
 	args = append(args, newVersion, session.ID, session.SessionVersion)
-	res, err := db.DB.Exec(`UPDATE users SET `+set+`, session_version=? WHERE id=? AND session_version=? AND deleted_at IS NULL`, args...)
-	if err != nil {
-		return err
-	}
-	if n, err := res.RowsAffected(); err != nil {
-		return err
-	} else if n == 0 {
-		return ErrSessionRevoked
-	}
-	return nil
+	return withTx(func(tx *sql.Tx) error {
+		res, err := tx.Exec(`UPDATE users SET `+set+`, session_version=? WHERE id=? AND session_version=? AND deleted_at IS NULL`, args...)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n == 0 {
+			return ErrSessionRevoked
+		}
+		return recordOwnAudit(tx, session, AuditUpdate, detail)
+	})
 }
 
 // checkOwnPassword exige la contraseña actual del usuario.
@@ -486,12 +530,13 @@ func checkOwnPassword(userID string, oldPassword *string, newPassword bool) erro
 
 // InvalidateSessions sube la versión de sesiones del usuario: todas sus cookies
 // ya emitidas (en cualquier dispositivo) dejan de valer. Lo usa el logout.
-func InvalidateSessions(userID string) error {
-	if !IsID(userID) {
-		return ErrNotFound
-	}
-	_, err := db.DB.Exec(`UPDATE users SET session_version = session_version + 1 WHERE id = ?`, userID)
-	return err
+func InvalidateSessions(u *SessionUser) error {
+	return withTx(func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`UPDATE users SET session_version = session_version + 1 WHERE id = ?`, u.ID); err != nil {
+			return err
+		}
+		return recordOwnAudit(tx, u, AuditLogout, nil)
+	})
 }
 
 // SessionUser — lo que la app necesita saber del usuario con sesión en cada
@@ -509,6 +554,8 @@ type SessionUser struct {
 	// SessionVersion — users.session_version al cargarlo; LoadUser la compara con la de la
 	// cookie para invalidar sesiones viejas. No sale en el JSON.
 	SessionVersion int64 `json:"-"`
+	// IP de la petición, para la bitácora (la ponen LoadUser y Login). No sale en el JSON.
+	IP string `json:"-"`
 }
 
 // Can dice si el usuario tiene un permiso. Los permisos Organizations.* solo

@@ -31,3 +31,6 @@
 @media (min-width: 768px) { .client-modal__btn { width: auto; } }
 .field__label--small { color: var(--dark-2); }
 .input--upper { text-transform: uppercase; }
+
+/* Bitácora: filtro por tipo de registro */
+@media (min-width: 640px) { .audit-filter { width: 240px; } }

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"log"
 	"net/http"
 	"slices"
 	"strings"
@@ -203,6 +204,9 @@ func Login(c *gin.Context) {
 	}
 	u, err := models.Authenticate(email, in.Password)
 	if errors.Is(err, models.ErrNotFound) {
+		if err := models.RecordLoginFailure(email, ip); err != nil {
+			log.Printf("Registrar intento de login fallido: %v", err)
+		}
 		problem(c, http.StatusUnauthorized, "El email o la contraseña no son válidos.")
 		return
 	}
@@ -212,6 +216,11 @@ func Login(c *gin.Context) {
 		return
 	}
 	loginSucceeded(email, ip)
+	u.IP = ip
+	if err := models.RecordLogin(u); err != nil {
+		respondError(c, err, "login")
+		return
+	}
 	if err := auth.Login(c.Writer, c.Request, u.ID, u.SessionVersion); err != nil {
 		respondError(c, err, "login")
 		return
@@ -240,7 +249,7 @@ func Me(c *gin.Context) {
 func endSession(c *gin.Context) error {
 	var err error
 	if u := currentUser(c); u != nil {
-		err = models.InvalidateSessions(u.ID)
+		err = models.InvalidateSessions(u)
 	}
 	return errors.Join(err, auth.Logout(c.Writer, c.Request))
 }

@@ -25,16 +25,16 @@ var deletableTables = map[string]string{
 }
 
 // DeleteCatalogRecord elimina un registro de uno de los catálogos de arriba.
-func DeleteCatalogRecord(kind, orgID, id string) error {
-	return deleteCatalogRecord(kind, orgID, id, nil)
+func DeleteCatalogRecord(actor *SessionUser, kind, orgID, id string) error {
+	return deleteCatalogRecord(actor, kind, orgID, id, nil)
 }
 
 // DeleteBrand permite comprobar en la misma transacción el conteo que vio el usuario.
-func DeleteBrand(orgID, id string, expectedModelCount *int64) error {
-	return deleteCatalogRecord("brands", orgID, id, expectedModelCount)
+func DeleteBrand(actor *SessionUser, orgID, id string, expectedModelCount *int64) error {
+	return deleteCatalogRecord(actor, "brands", orgID, id, expectedModelCount)
 }
 
-func deleteCatalogRecord(kind, orgID, id string, expectedModelCount *int64) error {
+func deleteCatalogRecord(actor *SessionUser, kind, orgID, id string, expectedModelCount *int64) error {
 	table, ok := deletableTables[kind]
 	if !ok {
 		return errors.New("catálogo desconocido: " + kind)
@@ -55,38 +55,48 @@ func deleteCatalogRecord(kind, orgID, id string, expectedModelCount *int64) erro
 		if err := rejectOpenPurchaseOrder(tx, kind, orgID, id); err != nil {
 			return err
 		}
-		// Los modelos de una marca eliminada se van con ella.
-		if kind == "brands" {
-			res, err := tx.Exec(`UPDATE device_models SET deleted_at = UTC_TIMESTAMP(), active = 0
-				WHERE organization_id = ? AND brand_id = ? AND deleted_at IS NULL`, orgID, id)
-			if err != nil || expectedModelCount == nil {
-				return err
-			}
-			count, err := res.RowsAffected()
-			if err != nil {
-				return err
-			}
-			if count != *expectedModelCount {
-				return Conflict("La cantidad de modelos asociados cambió. Vuelve a abrir la confirmación para revisar el conteo actual.")
-			}
-			return nil
+		if err := deleteDependents(tx, kind, orgID, id, expectedModelCount); err != nil {
+			return err
 		}
+		return auditCatalog(tx, actor, AuditDelete, kind, orgID, id)
+	})
+}
+
+// deleteDependents da de baja lo que se va con el registro eliminado.
+func deleteDependents(tx *sql.Tx, kind, orgID, id string, expectedModelCount *int64) error {
+	switch kind {
+	case "brands":
+		return deleteBrandModels(tx, orgID, id, expectedModelCount)
+	case "products":
 		// Las series (IMEI) de un producto eliminado se liberan para poder
 		// registrarlas de nuevo (KAN-144).
-		if kind == "products" {
-			_, err = tx.Exec(`UPDATE product_serials SET deleted_at = UTC_TIMESTAMP()
-				WHERE organization_id = ? AND product_id = ? AND deleted_at IS NULL`, orgID, id)
-		}
-		// Los teléfonos de un cliente o proveedor eliminado se van con él (KAN-101).
-		if err == nil && (kind == "clients" || kind == "suppliers") {
-			owner := ownerCustomer
-			if kind == "suppliers" {
-				owner = ownerSupplier
-			}
-			err = deletePhones(tx, owner, id)
-		}
+		_, err := tx.Exec(`UPDATE product_serials SET deleted_at = UTC_TIMESTAMP()
+			WHERE organization_id = ? AND product_id = ? AND deleted_at IS NULL`, orgID, id)
 		return err
-	})
+	// Los teléfonos de un cliente o proveedor eliminado se van con él (KAN-101).
+	case "clients":
+		return deletePhones(tx, ownerCustomer, id)
+	case "suppliers":
+		return deletePhones(tx, ownerSupplier, id)
+	}
+	return nil
+}
+
+// deleteBrandModels — los modelos de una marca eliminada se van con ella.
+func deleteBrandModels(tx *sql.Tx, orgID, brandID string, expectedCount *int64) error {
+	res, err := tx.Exec(`UPDATE device_models SET deleted_at = UTC_TIMESTAMP(), active = 0
+		WHERE organization_id = ? AND brand_id = ? AND deleted_at IS NULL`, orgID, brandID)
+	if err != nil || expectedCount == nil {
+		return err
+	}
+	count, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if count != *expectedCount {
+		return Conflict("La cantidad de modelos asociados cambió. Vuelve a abrir la confirmación para revisar el conteo actual.")
+	}
+	return nil
 }
 
 func rejectOpenPurchaseOrder(tx *sql.Tx, kind, orgID, id string) error {
@@ -121,16 +131,19 @@ func DeleteUser(actor *SessionUser, orgID, userID string) error {
 	// organización: dos eliminaciones simultáneas no pueden dejarla sin
 	// administrador (KAN-154).
 	return withTx(func(tx *sql.Tx) error {
-		if err := lockTouchableUser(tx, actor, orgID, userID); err != nil {
+		user, err := lockTouchableUser(tx, actor, orgID, userID)
+		if err != nil {
 			return err
 		}
 		if err := ensureAdminRemains(tx, orgID, userID, ""); err != nil {
 			return err
 		}
 		// Eliminar también invalida sus sesiones (KAN-143).
-		_, err := tx.Exec(`UPDATE users SET deleted_at = UTC_TIMESTAMP(), active = 0, session_version = session_version + 1
-			WHERE organization_id = ? AND id = ? AND deleted_at IS NULL`, orgID, userID)
-		return err
+		if _, err := tx.Exec(`UPDATE users SET deleted_at = UTC_TIMESTAMP(), active = 0, session_version = session_version + 1
+			WHERE organization_id = ? AND id = ? AND deleted_at IS NULL`, orgID, userID); err != nil {
+			return err
+		}
+		return recordAudit(tx, actor, auditEvent{orgID: orgID, action: AuditDelete, entity: auditUsers, id: userID, target: user.Name, detail: user.auditFields()})
 	})
 }
 
@@ -140,7 +153,8 @@ func DeleteRole(actor *SessionUser, orgID, roleID string) error {
 	// organización: asignar un usuario al rol toma el mismo candado, así no queda
 	// nadie con un rol eliminado (KAN-154).
 	return withTx(func(tx *sql.Tx) error {
-		if err := lockModifiableRole(tx, actor, orgID, roleID); err != nil {
+		role, err := lockModifiableRole(tx, actor, orgID, roleID)
+		if err != nil {
 			return err
 		}
 		users, err := countRoleUsers(tx, orgID, roleID)
@@ -150,9 +164,11 @@ func DeleteRole(actor *SessionUser, orgID, roleID string) error {
 		if users > 0 {
 			return Conflict("No se puede eliminar el rol porque tiene %d usuario(s) asignado(s). Cámbialos de rol primero.", users)
 		}
-		_, err = tx.Exec(`UPDATE roles SET deleted_at = UTC_TIMESTAMP(), active = 0
-			WHERE organization_id = ? AND id = ? AND deleted_at IS NULL`, orgID, roleID)
-		return err
+		if _, err := tx.Exec(`UPDATE roles SET deleted_at = UTC_TIMESTAMP(), active = 0
+			WHERE organization_id = ? AND id = ? AND deleted_at IS NULL`, orgID, roleID); err != nil {
+			return err
+		}
+		return recordAudit(tx, actor, auditEvent{orgID: orgID, action: AuditDelete, entity: auditRoles, id: roleID, target: role.Name})
 	})
 }
 
