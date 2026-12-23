@@ -24,6 +24,7 @@
   Hook.session = session;
   Hook.user = session ? session.user : null;
   Hook.orgId = Hook.user ? Hook.user.organizationId : null;
+  Hook.isOwnUser = (user) => !!Hook.user && user.id === Hook.user.id;
 
   /** ¿El usuario tiene este permiso? */
   Hook.can = function (permission) {

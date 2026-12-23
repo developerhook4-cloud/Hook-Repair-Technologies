@@ -4,8 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-
-	"hook-repair/db"
 )
 
 // ── Escalada de privilegios ────────────────────────────────────────────
@@ -35,10 +33,14 @@ var (
 	errCannotTouch = Forbidden("No puedes modificar un rol ni a un usuario con más permisos que los tuyos.")
 )
 
-// IsPlatformOrganization dice si la organización es la de plataforma.
-func IsPlatformOrganization(orgID string) (bool, error) {
+// Las comprobaciones de este archivo reciben de dónde leer (queryer): quien va a
+// cambiar algo las hace dentro de su transacción, con lockOrganization ya tomado,
+// para decidir con el rol y los permisos vigentes y no con una lectura anterior.
+
+// isPlatformOrganization dice si la organización es la de plataforma.
+func isPlatformOrganization(q queryer, orgID string) (bool, error) {
 	var platform bool
-	err := db.DB.QueryRow(`SELECT is_platform FROM organizations WHERE id = ?`, orgID).Scan(&platform)
+	err := q.QueryRow(`SELECT is_platform FROM organizations WHERE id = ?`, orgID).Scan(&platform)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, ErrNotFound
 	}
@@ -47,8 +49,8 @@ func IsPlatformOrganization(orgID string) (bool, error) {
 
 // effectivePermissions son los permisos de un rol que de verdad valen en esa
 // organización: fuera de la plataforma, Organizations.* está inerte.
-func effectivePermissions(orgID string, perms []string) ([]string, error) {
-	platform, err := IsPlatformOrganization(orgID)
+func effectivePermissions(q queryer, orgID string, perms []string) ([]string, error) {
+	platform, err := isPlatformOrganization(q, orgID)
 	if err != nil {
 		return nil, err
 	}
@@ -67,8 +69,8 @@ func ensureCanGrant(actor *SessionUser, perms []string) error {
 }
 
 // ensureCanTouchRole — el actor debe tener todos los permisos vigentes del rol.
-func ensureCanTouchRole(actor *SessionUser, orgID string, role *Role) error {
-	perms, err := effectivePermissions(orgID, role.Permissions)
+func ensureCanTouchRole(q queryer, actor *SessionUser, orgID string, role *Role) error {
+	perms, err := effectivePermissions(q, orgID, role.Permissions)
 	if err != nil {
 		return err
 	}
@@ -81,30 +83,30 @@ func ensureCanTouchRole(actor *SessionUser, orgID string, role *Role) error {
 // ensureCanModifyRole — para editar, desactivar o eliminar un rol: además de la
 // regla de escalada, no se toca un rol protegido ni el propio rol del actor
 // (KAN-157).
-func ensureCanModifyRole(actor *SessionUser, orgID string, role *Role) error {
+func ensureCanModifyRole(q queryer, actor *SessionUser, orgID string, role *Role) error {
 	if role.Protected || (actor != nil && actor.RoleID == role.ID) {
 		return errRoleLocked
 	}
-	return ensureCanTouchRole(actor, orgID, role)
+	return ensureCanTouchRole(q, actor, orgID, role)
 }
 
 // ensureCanTouchUser — el actor debe tener todos los permisos del rol actual
 // del usuario (si el rol ya no existe, no hay nada que proteger).
-func ensureCanTouchUser(actor *SessionUser, orgID string, u *User) error {
-	role, err := GetRole(orgID, u.RoleID)
+func ensureCanTouchUser(q queryer, actor *SessionUser, orgID string, u *User) error {
+	role, err := getRole(q, orgID, u.RoleID)
 	if errors.Is(err, ErrNotFound) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	return ensureCanTouchRole(actor, orgID, role)
+	return ensureCanTouchRole(q, actor, orgID, role)
 }
 
 // ensureNoPlatformPermissions rechaza Organizations.* en roles de una
 // organización que no es de plataforma.
-func ensureNoPlatformPermissions(orgID string, perms []string) error {
-	platform, err := IsPlatformOrganization(orgID)
+func ensureNoPlatformPermissions(q queryer, orgID string, perms []string) error {
+	platform, err := isPlatformOrganization(q, orgID)
 	if err != nil {
 		return err
 	}

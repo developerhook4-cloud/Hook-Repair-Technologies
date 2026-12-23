@@ -162,7 +162,8 @@ la app agrega sola las columnas nuevas (`db/schema.go → migrate`).
 ## Reglas de validación
 
 - Teléfonos: solo números (se aceptan `+`, espacios, guiones y paréntesis), máximo 15 dígitos.
-- Contraseñas: mínimo 8 caracteres, con al menos una letra y un número.
+- Contraseñas nuevas: mínimo 12 caracteres (máximo 72 bytes) y que no estén en `models/common_passwords.txt`. Las ya guardadas siguen sirviendo.
+- El correo y la contraseña propios solo se cambian en Configuración → Perfil, con la contraseña actual.
 - Clientes con "Requiere facturar": RFC (12 o 13 caracteres, formato SAT), régimen fiscal y uso de CFDI obligatorios.
 - Roles: deben tener al menos un permiso; uno con usuarios asignados no se puede eliminar.
 - Siempre queda al menos un administrador activo (rol con `Users.Update` y `Roles.Update`) por organización.
@@ -188,7 +189,8 @@ Cada página carga `base.css`, los `partials/`, `core/ui.css` y su propio archiv
 Todo bajo `/api`: `/api/auth/*`, `/api/organizations…` y, por organización,
 `/api/{orgId}/roles|users|categories|brands|models|services|clients|suppliers|products|inventory/movements|purchase-orders|goods-receipts`.
 Permisos con formato `Módulo.Acción` (`Inventory.View`, `Customers.Update`, …).
-El login deja una cookie de sesión HttpOnly (`hook_session`).
+El login deja una cookie de sesión HttpOnly (`hook_session`; en HTTPS, `__Host-hook_session`).
+La sesión se cierra tras 8 horas sin actividad y, en todo caso, a los 7 días.
 Cerrar sesión, cambiar la contraseña o el email, desactivar o eliminar a un usuario invalida
 todas sus cookies ya emitidas (`users.session_version`). Las peticiones POST/PUT/PATCH/DELETE
 a `/api/*` y `POST /logout` deben traer `Origin` (o `Referer`) del mismo host; si no, 403.

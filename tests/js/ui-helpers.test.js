@@ -100,13 +100,12 @@ test('ui.error registra el error y avisa con su mensaje o el de respaldo', () =>
   }
 });
 
-test('passwordError pide 8 caracteres con letra y número', () => {
-  assert.match(ui.passwordError('corta1'), /8 caracteres/);
-  assert.match(ui.passwordError('sololetras'), /letra y un número/);
-  assert.match(ui.passwordError('12345678'), /letra y un número/);
-  assert.equal(ui.passwordError('Clave-1234'), '');
-  assert.equal(ui.passwordError('Contraseña1'), '');
-  assert.match(ui.passwordError(undefined), /8 caracteres/);
+test('passwordError pide 12 caracteres, sin exigir letras ni números', () => {
+  assert.match(ui.passwordError('once-letras'), /12 caracteres/);
+  assert.match(ui.passwordError(undefined), /12 caracteres/);
+  assert.match(ui.passwordError('🔒'.repeat(11)), /12 caracteres/);
+  assert.equal(ui.passwordError('caballo grapa pila'), '');
+  assert.equal(ui.passwordError('830174629518'), '');
 });
 
 test('isRFC acepta persona moral y física, con o sin minúsculas', () => {
@@ -174,7 +173,7 @@ test('las reglas de validación aceptan lo vacío y rechazan lo mal formado', ()
 
   const [password] = ui.rules.password;
   assert.equal(password(''), true);
-  assert.equal(password('Clave-1234'), true);
+  assert.equal(password('Clave-123456'), true);
   assert.equal(password('corta'), false);
 
   const [pattern, message] = ui.rules.pattern(/^\d{5}$/);

@@ -176,19 +176,6 @@ func TestEditarPerfilSinContrasenaConservaTodo(t *testing.T) {
 	expect(t, "otro dispositivo", resp{Code: a.meStatus(other)}, http.StatusOK)
 }
 
-func TestAdminCambiaSuPropiaContrasenaDesdeEmpleados(t *testing.T) {
-	s := newShop(t)
-	a := s.app
-	id := s.adminUserID(t)
-	r := a.do(s.Admin, "PUT", s.path("/users/"+id), map[string]any{"name": "Admin", "email": s.Email, "password": "Nueva-Clave-987"})
-	expect(t, "admin se cambia la contraseña", r, http.StatusOK)
-	fresh := sessionCookie(r)
-	if fresh == nil {
-		t.Fatal("se esperaba la cookie renovada del propio usuario")
-	}
-	expect(t, "sesión renovada", resp{Code: a.meStatus(fresh)}, http.StatusOK)
-}
-
 // ── KAN-129: límite de intentos de login ───────────────────────────────
 
 func TestLimiteDeLoginPorEmail(t *testing.T) {

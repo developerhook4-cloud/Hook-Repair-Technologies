@@ -85,19 +85,30 @@ func GetRoles(orgID string, opts ListOptions) (Page[Role], error) {
 
 // GetRole por id dentro de la organización.
 func GetRole(orgID, roleID string) (*Role, error) {
-	r, err := scanRole(db.DB.QueryRow(roleSelect+` WHERE organization_id = ? AND id = ? AND deleted_at IS NULL`, orgID, roleID))
+	return getRole(db.DB, orgID, roleID)
+}
+
+func getRole(q queryer, orgID, roleID string) (*Role, error) {
+	r, err := scanRole(q.QueryRow(roleSelect+` WHERE organization_id = ? AND id = ? AND deleted_at IS NULL`, orgID, roleID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	return r, err
 }
 
-func roleNameTaken(orgID, name, exceptID string) (bool, error) {
+// ensureRoleNameFree da 409 si otro rol vivo de la organización ya tiene ese nombre.
+func ensureRoleNameFree(q queryer, orgID, name, exceptID string) error {
 	var exists bool
-	err := db.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM roles
+	err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM roles
 		WHERE organization_id = ? AND UPPER(name) = UPPER(?) AND deleted_at IS NULL AND (? = '' OR id <> ?))`,
 		orgID, name, exceptID, exceptID).Scan(&exists)
-	return exists, err
+	if err != nil {
+		return err
+	}
+	if exists {
+		return Conflict("Un rol con el mismo nombre ya existe en la organización.")
+	}
+	return nil
 }
 
 // CreateRole crea un rol nuevo.
@@ -105,21 +116,25 @@ func CreateRole(actor *SessionUser, orgID string, r SaveRoleRequest) (*Role, err
 	if err := r.normalize(); err != nil {
 		return nil, err
 	}
-	if err := ensureNoPlatformPermissions(orgID, r.Permissions); err != nil {
-		return nil, err
-	}
-	if err := ensureCanGrant(actor, r.Permissions); err != nil {
-		return nil, err
-	}
-	taken, err := roleNameTaken(orgID, r.Name, "")
-	if err != nil {
-		return nil, err
-	}
-	if taken {
-		return nil, Conflict("Un rol con el mismo nombre ya existe en la organización.")
-	}
-	id, err := insert(db.DB, `INSERT INTO roles (organization_id, name, permissions, active) VALUES (?,?,?,1)`,
-		orgID, r.Name, toJSON(r.Permissions))
+	var id string
+	err := withTx(func(tx *sql.Tx) error {
+		if err := lockOrganization(tx, orgID); err != nil {
+			return err
+		}
+		if err := ensureNoPlatformPermissions(tx, orgID, r.Permissions); err != nil {
+			return err
+		}
+		if err := ensureCanGrant(actor, r.Permissions); err != nil {
+			return err
+		}
+		if err := ensureRoleNameFree(tx, orgID, r.Name, ""); err != nil {
+			return err
+		}
+		var err error
+		id, err = insert(tx, `INSERT INTO roles (organization_id, name, permissions, active) VALUES (?,?,?,1)`,
+			orgID, r.Name, toJSON(r.Permissions))
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -129,55 +144,11 @@ func CreateRole(actor *SessionUser, orgID string, r SaveRoleRequest) (*Role, err
 // UpdateRole cambia nombre y permisos. Si permissions se omite, solo cambia el
 // nombre y conserva los permisos que el rol tenga al escribir la actualización.
 func UpdateRole(actor *SessionUser, orgID, roleID string, r SaveRoleRequest) (*Role, error) {
-	current, err := GetRole(orgID, roleID)
-	if err != nil {
-		return nil, err
-	}
-	if err := ensureCanModifyRole(actor, orgID, current); err != nil {
-		return nil, err
-	}
-	renameOnly := r.Permissions == nil
-	if renameOnly {
-		r.Permissions = current.Permissions
-	}
-	if err := r.normalize(); err != nil {
-		return nil, err
-	}
-	if !renameOnly {
-		if err := ensureNoPlatformPermissions(orgID, r.Permissions); err != nil {
-			return nil, err
-		}
-		if err := ensureCanGrant(actor, r.Permissions); err != nil {
-			return nil, err
-		}
-	}
-	taken, err := roleNameTaken(orgID, r.Name, roleID)
-	if err != nil {
-		return nil, err
-	}
-	if taken {
-		return nil, Conflict("Un rol con el mismo nombre ya existe en la organización.")
-	}
-	// Los cambios de permisos y el renombrado se serializan con las operaciones
-	// sobre usuarios del rol. Un renombrado relee los permisos bajo ese candado.
-	err = withTx(func(tx *sql.Tx) error {
+	err := withTx(func(tx *sql.Tx) error {
 		if err := lockOrganization(tx, orgID); err != nil {
 			return err
 		}
-		if renameOnly {
-			perms, _, err := rolePermissionsLocked(tx, orgID, roleID)
-			if err != nil {
-				return err
-			}
-			r.Permissions = perms
-		} else if !IsAdminRole(r.Permissions) {
-			if err := ensureAdminRemains(tx, orgID, "", roleID); err != nil {
-				return err
-			}
-		}
-		_, err := tx.Exec(`UPDATE roles SET name=?, permissions=? WHERE organization_id=? AND id=?`,
-			r.Name, toJSON(r.Permissions), orgID, roleID)
-		return err
+		return updateRoleLocked(tx, actor, orgID, roleID, r)
 	})
 	if err != nil {
 		return nil, err
@@ -185,23 +156,57 @@ func UpdateRole(actor *SessionUser, orgID, roleID string, r SaveRoleRequest) (*R
 	return GetRole(orgID, roleID)
 }
 
-// SetRoleStatus activa o desactiva un rol.
-func SetRoleStatus(actor *SessionUser, orgID, roleID string, active bool) error {
-	role, err := GetRole(orgID, roleID)
+// updateRoleLocked comprueba y guarda el rol, ya con lockOrganization tomado.
+func updateRoleLocked(tx *sql.Tx, actor *SessionUser, orgID, roleID string, r SaveRoleRequest) error {
+	current, err := getRole(tx, orgID, roleID)
 	if err != nil {
 		return err
 	}
-	if err := ensureCanModifyRole(actor, orgID, role); err != nil {
+	if err := ensureCanModifyRole(tx, actor, orgID, current); err != nil {
 		return err
 	}
-	// Desactivar un rol con usuarios asignados impediría reactivarlos después:
-	// primero hay que reasignarlos. La cuenta y el cambio van bajo el candado de
-	// la organización para serializarlos con altas y cambios de rol (KAN-154).
+	renameOnly := r.Permissions == nil
+	if renameOnly {
+		r.Permissions = current.Permissions
+	}
+	if err := r.normalize(); err != nil {
+		return err
+	}
+	if renameOnly {
+		if err := ensureRoleNameFree(tx, orgID, r.Name, roleID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`UPDATE roles SET name=? WHERE organization_id=? AND id=?`, r.Name, orgID, roleID)
+		return err
+	}
+	if err := ensureNoPlatformPermissions(tx, orgID, r.Permissions); err != nil {
+		return err
+	}
+	if err := ensureCanGrant(actor, r.Permissions); err != nil {
+		return err
+	}
+	if err := ensureRoleNameFree(tx, orgID, r.Name, roleID); err != nil {
+		return err
+	}
+	if !IsAdminRole(r.Permissions) {
+		if err := ensureAdminRemains(tx, orgID, "", roleID); err != nil {
+			return err
+		}
+	}
+	_, err = tx.Exec(`UPDATE roles SET name=?, permissions=? WHERE organization_id=? AND id=?`,
+		r.Name, toJSON(r.Permissions), orgID, roleID)
+	return err
+}
+
+// SetRoleStatus activa o desactiva un rol.
+func SetRoleStatus(actor *SessionUser, orgID, roleID string, active bool) error {
 	return withTx(func(tx *sql.Tx) error {
+		if err := lockModifiableRole(tx, actor, orgID, roleID); err != nil {
+			return err
+		}
+		// Desactivar un rol con usuarios asignados impediría reactivarlos después:
+		// primero hay que reasignarlos (KAN-154).
 		if !active {
-			if err := lockOrganization(tx, orgID); err != nil {
-				return err
-			}
 			n, err := countRoleUsers(tx, orgID, roleID)
 			if err != nil {
 				return err
@@ -213,6 +218,19 @@ func SetRoleStatus(actor *SessionUser, orgID, roleID string, active bool) error 
 		_, err := tx.Exec(`UPDATE roles SET active=? WHERE organization_id=? AND id=?`, active, orgID, roleID)
 		return err
 	})
+}
+
+// lockModifiableRole toma el candado de la organización y comprueba que el actor
+// pueda modificar el rol tal como está en ese momento.
+func lockModifiableRole(tx *sql.Tx, actor *SessionUser, orgID, roleID string) error {
+	if err := lockOrganization(tx, orgID); err != nil {
+		return err
+	}
+	role, err := getRole(tx, orgID, roleID)
+	if err != nil {
+		return err
+	}
+	return ensureCanModifyRole(tx, actor, orgID, role)
 }
 
 // FindRoleByName busca un rol de la organización por nombre (sin distinguir mayúsculas).

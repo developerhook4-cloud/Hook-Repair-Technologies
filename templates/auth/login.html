@@ -20,7 +20,8 @@
     <h1 class="login-title">Bienvenido de vuelta</h1>
     <p class="login-sub">Inicia sesión para continuar</p>
 
-    <form id="loginForm" novalidate>
+    {{/* method="post": si login.js no carga, el envío nativo no debe poner la contraseña en la URL. */}}
+    <form id="loginForm" method="post" novalidate>
       <div class="login-field">
         <label for="email">Correo electrónico</label>
         <div class="login-field__input">

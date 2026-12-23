@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -156,16 +155,8 @@ func UpdateOrganizationUser(c *gin.Context) {
 		problem(c, http.StatusBadRequest, "No puedes desactivar tu propio usuario.")
 		return
 	}
-	if !requireActiveChangePermission(c, id, userID, in.Active, models.DeleteOrganizations) {
-		return
-	}
-	if _, err := models.UpdateUser(currentUser(c), id, userID, in); err != nil {
+	if _, err := models.UpdateUser(currentUser(c), id, userID, models.DeleteOrganizations, in); err != nil {
 		respondError(c, err, "user")
-		return
-	}
-	// Si el usuario editado es quien tiene la sesión y cambió su contraseña, se
-	// vuelve a guardar la sesión actual con la versión nueva (KAN-143).
-	if strings.TrimSpace(in.Password) != "" && !keepSession(c, userID) {
 		return
 	}
 	mutation(c, http.StatusOK, userID, "Usuario actualizado correctamente.")

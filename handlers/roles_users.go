@@ -2,11 +2,12 @@ package handlers
 
 import (
 	"errors"
+	"log"
 	"net/http"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 
+	"hook-repair/auth"
 	"hook-repair/models"
 )
 
@@ -145,40 +146,12 @@ func UpdateUser(c *gin.Context) {
 		return
 	}
 	// Cambiar "active" por este PUT pide el mismo permiso que el PATCH .../status.
-	if !requireActiveChangePermission(c, orgOf(c), id, in.Active, models.DeleteUsers) {
-		return
-	}
-	u, err := models.UpdateUser(currentUser(c), orgOf(c), id, in)
+	u, err := models.UpdateUser(currentUser(c), orgOf(c), id, models.DeleteUsers, in)
 	if err != nil {
 		respondError(c, err, "user")
-		return
-	}
-	// Si el usuario cambió su PROPIA contraseña, la versión de sesiones subió: se
-	// vuelve a guardar la sesión actual para no sacarlo (KAN-143).
-	if strings.TrimSpace(in.Password) != "" && !keepSession(c, id) {
 		return
 	}
 	mutation(c, http.StatusOK, u.ID, "Usuario actualizado correctamente.")
-}
-
-// requireActiveChangePermission responde 403 si la petición cambia el estado
-// (active) del usuario y quien actúa no tiene el permiso `permission` (el mismo
-// que pide el PATCH .../status). Si manda el estado que ya tiene, no cambia nada
-// y no se exige. Devuelve false cuando ya respondió.
-func requireActiveChangePermission(c *gin.Context, orgID, userID string, active *bool, permission string) bool {
-	if active == nil {
-		return true
-	}
-	current, err := models.GetUser(orgID, userID)
-	if err != nil {
-		respondError(c, err, "user")
-		return false
-	}
-	if *active != current.Active && !currentUser(c).Can(permission) {
-		problem(c, http.StatusForbidden, "No tienes permiso para activar o desactivar usuarios.")
-		return false
-	}
-	return true
 }
 
 // UpdateUserStatus — PATCH /:id/status
@@ -210,23 +183,36 @@ func UpdateProfile(c *gin.Context) {
 	}
 	// La contraseña actual se comprueba al cambiar email o contraseña: los
 	// intentos fallidos cuentan en el mismo limitador que el login (KAN-165).
-	ip, email := c.ClientIP(), normalizeLoginEmail(currentUser(c).Email)
-	changesCredentials := normalizeLoginEmail(in.Email) != email || (in.NewPassword != nil && *in.NewPassword != "")
-	if changesCredentials && loginBlocked(ip, email) {
-		tooManyLogins(c)
+	u := currentUser(c)
+	ip, email := c.ClientIP(), normalizeLoginEmail(u.Email)
+	release := func() {}
+	if normalizeLoginEmail(in.Email) != email || (in.NewPassword != nil && *in.NewPassword != "") {
+		var ok bool
+		if release, ok = reserveLogin(ip, email); !ok {
+			tooManyLogins(c)
+			return
+		}
+	}
+	version, err := models.UpdateProfile(u, in)
+	if !errors.Is(err, models.ErrWrongPassword) {
+		release()
+	}
+	if errors.Is(err, models.ErrSessionRevoked) {
+		problem(c, http.StatusUnauthorized, "Tu sesión ya no es válida. Vuelve a iniciar sesión.")
 		return
 	}
-	if err := models.UpdateProfile(currentUser(c).ID, in); err != nil {
-		if errors.Is(err, models.ErrWrongPassword) {
-			loginFailed(ip, email)
-		}
+	if err != nil {
 		respondError(c, err, "profile")
 		return
 	}
 	// Cambiar el email o la contraseña sube la versión de sesiones (las demás caen);
-	// esta se vuelve a guardar con la versión nueva para no sacar al usuario.
-	id := currentUser(c).ID
-	if keepSession(c, id) {
-		mutation(c, http.StatusOK, id, "Perfil actualizado exitosamente.")
+	// esta se guarda con la versión nueva para no sacar al usuario.
+	if version != u.SessionVersion {
+		if err := auth.Login(c.Writer, c.Request, u.ID, version); err != nil {
+			log.Printf("Renovar sesión del usuario %s: %v", u.ID, err)
+			problem(c, http.StatusInternalServerError, "Los cambios se guardaron, pero no se pudo renovar la sesión. Vuelve a iniciar sesión.")
+			return
+		}
 	}
+	mutation(c, http.StatusOK, u.ID, "Perfil actualizado exitosamente.")
 }

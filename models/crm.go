@@ -117,6 +117,24 @@ func strVal(p *string) string {
 // maxClientNameLen — igual que MAX_CLIENT_NAME en static/js/settings/clients-form.js.
 const maxClientNameLen = 150
 
+// Topes de las personas autorizadas de un cliente.
+const (
+	maxAuthorizedPeople    = 20
+	maxAuthorizedPersonLen = 150
+)
+
+func validatePeople(people []string) error {
+	if len(people) > maxAuthorizedPeople {
+		return Invalid("Solo se permiten hasta %d personas autorizadas.", maxAuthorizedPeople)
+	}
+	for _, p := range people {
+		if runeLen(strings.TrimSpace(p)) > maxAuthorizedPersonLen {
+			return Invalid("El nombre de una persona autorizada no puede pasar de %d caracteres.", maxAuthorizedPersonLen)
+		}
+	}
+	return nil
+}
+
 // validate — reglas del cliente.
 func (r *ClientRequest) validate() error {
 	name := strVal(r.Name)
@@ -166,7 +184,7 @@ func (r *ClientRequest) validate() error {
 			}
 		}
 	}
-	return nil
+	return validatePeople(r.AuthorizedPeople)
 }
 
 func cleanPeople(in []string) any {
@@ -359,7 +377,7 @@ func CreateClient(orgID string, r ClientRequest) (*Client, error) {
 // UpdateClient edita un cliente.
 func UpdateClient(orgID, id string, r ClientRequest) (*Client, error) {
 	var err error
-	if r.storedPhones, err = storedPhoneDigits(ownerCustomer, id); err != nil {
+	if r.storedPhones, err = storedPhoneDigits(ownerCustomer, orgID, id); err != nil {
 		return nil, err
 	}
 	if err := r.validate(); err != nil {
@@ -509,7 +527,7 @@ func CreateSupplier(orgID string, r SupplierRequest) (*Supplier, error) {
 // UpdateSupplier edita un proveedor.
 func UpdateSupplier(orgID, id string, r SupplierRequest) (*Supplier, error) {
 	var err error
-	if r.storedPhones, err = storedPhoneDigits(ownerSupplier, id); err != nil {
+	if r.storedPhones, err = storedPhoneDigits(ownerSupplier, orgID, id); err != nil {
 		return nil, err
 	}
 	if err := r.validate(); err != nil {

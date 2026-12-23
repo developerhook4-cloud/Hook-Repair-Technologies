@@ -44,8 +44,9 @@ type phoneRules struct {
 
 // storedPhoneDigits devuelve los dígitos de los teléfonos vigentes del dueño,
 // para que editar otros campos no falle por un teléfono legado sin tocar.
-func storedPhoneDigits(ownerType, ownerID string) (map[string]bool, error) {
-	rows, err := db.DB.Query(`SELECT number FROM phones WHERE owner_type = ? AND owner_id = ? AND deleted_at IS NULL`, ownerType, ownerID)
+func storedPhoneDigits(ownerType, orgID, ownerID string) (map[string]bool, error) {
+	rows, err := db.DB.Query(`SELECT number FROM phones
+		WHERE owner_type = ? AND organization_id = ? AND owner_id = ? AND deleted_at IS NULL`, ownerType, orgID, ownerID)
 	if err != nil {
 		return nil, err
 	}

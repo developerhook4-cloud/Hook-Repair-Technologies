@@ -102,18 +102,18 @@ func (r *ProductRequest) validateCommon() error {
 		label string
 		v     *float64
 	}{{"costo", r.Price}, {"precio general", r.GeneralSalePrice}, {"precio distribuidor", r.DistributorSalePrice}} {
-		if p.v == nil || *p.v < 0 || !has2Decimals(*p.v) {
-			return Invalid("El %s es obligatorio, debe ser 0 o mayor y tener máximo 2 decimales.", p.label)
+		if p.v == nil || *p.v < 0 || *p.v > maxPrice || !has2Decimals(*p.v) {
+			return Invalid("El %s es obligatorio y debe estar entre 0 y 999,999,999.99 con máximo 2 decimales.", p.label)
 		}
 	}
 	if idOrNil(r.BrandID) == nil {
 		return Invalid("La marca es obligatoria.")
 	}
-	if intVal(r.StockWarning) < 0 {
-		return Invalid("El stock mínimo debe ser 0 o mayor.")
+	if v := intVal(r.StockWarning); v < 0 || v > maxStock {
+		return Invalid("El stock mínimo debe estar entre 0 y 1,000,000.")
 	}
-	if intVal(r.MinimumReorderPoint) < 0 {
-		return Invalid("El punto de reorden debe ser 0 o mayor.")
+	if v := intVal(r.MinimumReorderPoint); v < 0 || v > maxStock {
+		return Invalid("El punto de reorden debe estar entre 0 y 1,000,000.")
 	}
 	if runeLen(strVal(r.Condition)) > 100 {
 		return Invalid("La condición no puede pasar de 100 caracteres.")

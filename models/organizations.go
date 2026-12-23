@@ -354,7 +354,7 @@ func UpdateOrganization(id string, r SaveOrganizationRequest) (*Organization, er
 		return nil, err
 	}
 	var err error
-	if r.storedPhones, err = storedPhoneDigits(ownerOrganization, id); err != nil {
+	if r.storedPhones, err = storedPhoneDigits(ownerOrganization, id, id); err != nil {
 		return nil, err
 	}
 	if err := r.normalize(); err != nil {

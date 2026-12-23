@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"testing"
+	"time"
 
 	"github.com/gorilla/sessions"
 )
@@ -36,13 +37,13 @@ func TestInitStoreSinSecretNoUsaClaveFija(t *testing.T) {
 	for _, c := range rec.Result().Cookies() {
 		forged.AddCookie(c)
 	}
-	if id := UserID(forged); id != "" {
+	if id, _ := Session(forged); id != "" {
 		t.Fatalf("la cookie firmada con la clave fija fue aceptada (user_id=%q)", id)
 	}
 }
 
 // Una sesión creada con la clave aleatoria sí funciona de ida y vuelta.
-func TestInitStoreSinSecretFuncionaYCaducaA7Dias(t *testing.T) {
+func TestInitStoreSinSecretFuncionaYCaducaA8Horas(t *testing.T) {
 	clearEnv(t)
 	InitStore()
 	rec := httptest.NewRecorder()
@@ -53,8 +54,8 @@ func TestInitStoreSinSecretFuncionaYCaducaA7Dias(t *testing.T) {
 	back := httptest.NewRequest(http.MethodGet, "/", nil)
 	for _, c := range rec.Result().Cookies() {
 		back.AddCookie(c)
-		if c.MaxAge != 86400*7 {
-			t.Errorf("MaxAge de la cookie = %d, quiero %d", c.MaxAge, 86400*7)
+		if c.MaxAge != 8*60*60 {
+			t.Errorf("MaxAge de la cookie = %d, quiero %d", c.MaxAge, 8*60*60)
 		}
 	}
 	if id, v := Session(back); id != "42" || v != 7 {
@@ -77,7 +78,7 @@ func TestInitStoreClaveAleatoriaDistintaCadaVez(t *testing.T) {
 	InitStore() // otra clave
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.AddCookie(c)
-	if UserID(req) != "" {
+	if id, _ := Session(req); id != "" {
 		t.Fatal("dos InitStore seguidos generaron la misma clave")
 	}
 }
@@ -143,20 +144,90 @@ func TestCookieSecure(t *testing.T) {
 	}
 }
 
-// Una cookie emitida antes de existir la versión de sesiones (sin "sv") cuenta como 0.
-func TestSessionSinVersionEsCero(t *testing.T) {
-	clearEnv(t)
-	InitStore()
+// requestWith guarda esa sesión y devuelve una petición que trae su cookie.
+func requestWith(t *testing.T, data session) *http.Request {
+	t.Helper()
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	s, _ := Store.Get(req, SessionName)
-	s.Values["user_id"] = "9"
-	if err := s.Save(req, rec); err != nil {
+	if err := saveSession(rec, req, data); err != nil {
 		t.Fatal(err)
 	}
 	back := httptest.NewRequest(http.MethodGet, "/", nil)
 	back.AddCookie(rec.Result().Cookies()[0])
-	if id, v := Session(back); id != "9" || v != 0 {
-		t.Fatalf("sesión = (%q, %d), quiero (9, 0)", id, v)
+	return back
+}
+
+func TestSessionCaduca(t *testing.T) {
+	clearEnv(t)
+	InitStore()
+	now := time.Now()
+	for _, tc := range []struct {
+		name          string
+		started, seen time.Time
+		valid         bool
+	}{
+		{"recién usada", now.Add(-time.Hour), now, true},
+		{"casi 8 horas sin uso", now.Add(-24 * time.Hour), now.Add(-8*time.Hour + time.Minute), true},
+		{"8 horas sin uso", now.Add(-24 * time.Hour), now.Add(-8 * time.Hour), false},
+		{"7 días aunque siga en uso", now.Add(-7 * 24 * time.Hour), now, false},
+		{"cookie anterior a esta regla", time.Unix(0, 0), time.Unix(0, 0), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			id, _ := Session(requestWith(t, session{userID: "9", version: 3, started: tc.started, seen: tc.seen}))
+			if (id == "9") != tc.valid {
+				t.Fatalf("id = %q, quiero sesión válida = %v", id, tc.valid)
+			}
+		})
+	}
+}
+
+func TestTouchRenuevaSinAlargarLaDuracionMaxima(t *testing.T) {
+	clearEnv(t)
+	InitStore()
+	now := time.Now()
+	started := now.Add(-48 * time.Hour)
+
+	rec := httptest.NewRecorder()
+	if err := Touch(rec, requestWith(t, session{userID: "9", version: 3, started: started, seen: now.Add(-time.Minute)})); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(rec.Result().Cookies()); n != 0 {
+		t.Errorf("con actividad reciente no se reemite la cookie, llegaron %d", n)
+	}
+
+	rec = httptest.NewRecorder()
+	if err := Touch(rec, requestWith(t, session{userID: "9", version: 3, started: started, seen: now.Add(-time.Hour)})); err != nil {
+		t.Fatal(err)
+	}
+	back := httptest.NewRequest(http.MethodGet, "/", nil)
+	for _, c := range rec.Result().Cookies() {
+		back.AddCookie(c)
+	}
+	s, ok := readSession(back, now)
+	if !ok || s.version != 3 || s.started.Unix() != started.Unix() || now.Sub(s.seen) > time.Minute {
+		t.Fatalf("sesión renovada = %+v (vigente %v)", s, ok)
+	}
+
+	rec = httptest.NewRecorder()
+	if err := Touch(rec, requestWith(t, session{userID: "9", started: started, seen: now.Add(-9 * time.Hour)})); err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.Result().Cookies()) != 0 {
+		t.Error("una sesión caducada no debe renovarse")
+	}
+}
+
+func TestCookieConPrefijoHostEnHTTPS(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("APP_ENV", "production")
+	t.Setenv("SESSION_SECRET", "0123456789abcdef0123456789abcdef")
+	InitStore()
+	rec := httptest.NewRecorder()
+	if err := Login(rec, httptest.NewRequest(http.MethodGet, "/", nil), "1", 0); err != nil {
+		t.Fatal(err)
+	}
+	c := rec.Result().Cookies()[0]
+	if c.Name != "__Host-hook_session" || !c.Secure || c.Path != "/" || c.Domain != "" {
+		t.Fatalf("la cookie no cumple __Host-: %+v", c)
 	}
 }

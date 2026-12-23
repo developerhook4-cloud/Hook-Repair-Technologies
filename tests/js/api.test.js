@@ -337,3 +337,10 @@ test('logout manda al login aunque la llamada falle', async () => {
   await assert.rejects(down.Hook.logout(), (err) => err.status === 0);
   assert.equal(down.window.location.href, '/login');
 });
+
+test('isOwnUser distingue al usuario con sesión', () => {
+  const { Hook } = load({ session: adminSession });
+  assert.equal(Hook.isOwnUser({ id: '1' }), true);
+  assert.equal(Hook.isOwnUser({ id: '2' }), false);
+  assert.equal(load().Hook.isOwnUser({ id: '1' }), false);
+});
