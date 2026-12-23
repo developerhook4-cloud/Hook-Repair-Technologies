@@ -213,7 +213,7 @@ func registerPages(router *gin.Engine, sessionRoutes *gin.RouterGroup) {
 	sessionRoutes.POST("/logout", h.LogoutPage)
 
 	pages := sessionRoutes.Group("/", h.RequirePage())
-	pages.GET("/dashboard", h.Page("dashboard", "Dashboard", "/static/js/dashboard/dashboard.js"))
+	pages.GET("/dashboard", h.Page("dashboard", "Resumen", "/static/js/dashboard/dashboard.js"))
 	pages.GET("/organizations", h.RequirePagePlatform(), h.RequirePagePermission(models.ViewOrganizations),
 		h.Page("organizations", "Organizaciones", "/static/js/organizations/organizations.js"))
 	pages.GET("/point-of-sale", h.RequirePagePermission(models.ViewPos), h.ComingSoon("Punto de venta", ""))
@@ -234,10 +234,10 @@ func registerInventoryPages(pages *gin.RouterGroup) {
 		"/static/js/inventory/movement-dialogs.js", "/static/js/inventory/movements.js"))
 	inv.GET("/purchase-orders", h.InventoryPage("inventory-purchase-orders", "Órdenes de compra",
 		"/static/js/inventory/purchase-order-dialogs.js", "/static/js/inventory/purchase-orders.js"))
-	inv.GET("/grn", h.ComingSoon("GRN", "inventory"))
-	inv.GET("/rma", h.ComingSoon("RMA", "inventory"))
+	inv.GET("/grn", h.ComingSoon(h.InventoryReceiptsTitle, "inventory"))
+	inv.GET("/rma", h.ComingSoon(h.InventoryReturnsTitle, "inventory"))
 	inv.GET("/special-orders", h.ComingSoon("Órdenes especiales", "inventory"))
-	inv.GET("/bundles", h.ComingSoon("Bundles", "inventory"))
+	inv.GET("/bundles", h.ComingSoon(h.InventoryBundlesTitle, "inventory"))
 	inv.GET("/stock-count", h.ComingSoon("Conteo de inventario", "inventory"))
 }
 
