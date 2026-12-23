@@ -200,11 +200,11 @@ const poSelect = "SELECT " + poColumns + " FROM " + poFrom
 
 func scanPurchaseOrder(sc interface{ Scan(...any) error }) (*PurchaseOrder, error) {
 	var o PurchaseOrder
-	if err := sc.Scan(&o.ID, &o.SupplierID, &o.SupplierName, &o.CreatedByUserID, &o.UserName,
+	if err := sc.Scan(&o.PurchaseOrderNumber, &o.SupplierID, &o.SupplierName, &o.CreatedByUserID, &o.UserName,
 		&o.CreatedAtUtc, &o.Status, &o.PaymentStatus, &o.Total); err != nil {
 		return nil, err
 	}
-	o.PurchaseOrderNumber, _ = strconv.Atoi(o.ID)
+	o.ID = strconv.Itoa(o.PurchaseOrderNumber)
 	o.Lines = []PurchaseOrderLine{}
 	return &o, nil
 }
@@ -408,10 +408,10 @@ const grSelect = "SELECT " + grColumns + " FROM " + grFrom
 func scanGoodsReceipt(sc interface{ Scan(...any) error }) (*GoodsReceipt, error) {
 	var g GoodsReceipt
 	var notes sql.NullString
-	if err := sc.Scan(&g.ID, &g.PurchaseOrderID, &g.ReceivedByUserID, &g.CreatedAtUtc, &notes, &g.PurchaseOrderStatus); err != nil {
+	if err := sc.Scan(&g.GoodsReceiptNumber, &g.PurchaseOrderID, &g.ReceivedByUserID, &g.CreatedAtUtc, &notes, &g.PurchaseOrderStatus); err != nil {
 		return nil, err
 	}
-	g.GoodsReceiptNumber, _ = strconv.Atoi(g.ID)
+	g.ID = strconv.Itoa(g.GoodsReceiptNumber)
 	g.Notes = nullStr(notes)
 	g.Lines = []GoodsReceiptLine{}
 	return &g, nil

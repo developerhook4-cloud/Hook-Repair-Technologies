@@ -37,8 +37,12 @@
     return [...new Set(keys.map((key) => moduleName(key.split('.')[0])))].join(', ');
   }
 
+  /** Fuera de la plataforma, Organizations.* no tiene efecto y el servidor lo rechaza al guardar. */
+  const applies = (key) => !!window.Hook.user?.isPlatform || !fold(key).startsWith('organizations.');
+
   function draft(role) {
-    return { name: role?.name || '', keys: new Map((role?.permissions || []).map((key) => [fold(key), key])) };
+    const permissions = (role?.permissions || []).filter(applies);
+    return { name: role?.name || '', keys: new Map(permissions.map((key) => [fold(key), key])) };
   }
 
   function changed(fields, role) {
@@ -56,5 +60,5 @@
     return role && samePermissions ? { name } : { name, permissions: Array.from(fields.keys.values()) };
   }
 
-  window.Hook.rolePermissions = { group, summary, draft, changed, payload, fold };
+  window.Hook.rolePermissions = { group, summary, applies, draft, changed, payload, fold };
 })();

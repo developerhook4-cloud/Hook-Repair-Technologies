@@ -34,7 +34,7 @@
     if (!role) return '';
     if (role.protected) return 'Este rol está protegido. Sus permisos son de solo lectura.';
     if (role.id === Hook.user?.roleId) return 'Este es tu rol actual. Puedes consultar sus permisos.';
-    if (role.permissions?.some((key) => (Hook.user?.isPlatform || !/^organizations\./i.test(key)) && !Hook.can(key))) {
+    if (role.permissions?.some((key) => rolePermissions.applies(key) && !Hook.can(key))) {
       return 'Este rol tiene permisos que tu cuenta no puede administrar.';
     }
     return '';
@@ -185,7 +185,7 @@
     permissionStatus.hidden = false;
     permissionStatus.textContent = 'Cargando permisos…';
     try {
-      modules = rolePermissions.group(await Hook.get(endpoint + '/permissions'));
+      modules = rolePermissions.group(await Hook.getAllPages(endpoint + '/permissions'));
       permissionStatus.hidden = true;
       renderPermissions();
     } catch (err) {
@@ -221,6 +221,10 @@
     syncActions();
   });
   cancel.addEventListener('click', () => select(selected || page.state.pageRows[0], true));
+
+  window.addEventListener('beforeunload', (event) => {
+    if (editable() && rolePermissions.changed(fields, original())) event.preventDefault();
+  });
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();

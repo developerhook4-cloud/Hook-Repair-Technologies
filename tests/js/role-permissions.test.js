@@ -42,3 +42,21 @@ test('al renombrar omite los permisos y al cambiarlos envía el conjunto complet
   });
   assert.deepEqual(role.permissions, ['Inventory.View', 'Suppliers.View']);
 });
+
+test('fuera de la plataforma no reenvía los permisos de organizaciones heredados', () => {
+  const role = { name: 'Gerente', permissions: ['Organizations.View', 'Inventory.View'] };
+  const edit = () => {
+    const fields = roles.draft(role);
+    assert.equal(roles.changed(fields, role), false);
+    fields.keys.set('inventory.update', 'Inventory.Update');
+    return json(roles.payload(fields, role)).permissions;
+  };
+  try {
+    window.Hook.user = { isPlatform: false };
+    assert.deepEqual(edit(), ['Inventory.View', 'Inventory.Update']);
+    window.Hook.user = { isPlatform: true };
+    assert.deepEqual(edit(), ['Organizations.View', 'Inventory.View', 'Inventory.Update']);
+  } finally {
+    delete window.Hook.user;
+  }
+});

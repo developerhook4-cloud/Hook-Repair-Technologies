@@ -59,7 +59,7 @@ func TestLogoutInvalidaTodasLasCookies(t *testing.T) {
 	expect(t, "cookie 1 antes", resp{Code: a.meStatus(c1)}, http.StatusOK)
 	expect(t, "cookie 2 antes", resp{Code: a.meStatus(c2)}, http.StatusOK)
 
-	expect(t, "logout", a.do(c1, "POST", "/api/auth/logout", nil), http.StatusOK)
+	expect(t, "logout", a.do(c1, "POST", "/api/auth/logout", nil), http.StatusNoContent)
 
 	expect(t, "cookie vieja tras logout", resp{Code: a.meStatus(c1)}, http.StatusUnauthorized)
 	expect(t, "cookie de otro dispositivo tras logout", resp{Code: a.meStatus(c2)}, http.StatusUnauthorized)
@@ -122,10 +122,10 @@ func TestDesactivarYEliminarInvalidanSesion(t *testing.T) {
 	a := s.app
 
 	id, email, c := s.basico(t)
-	expect(t, "desactivar", a.do(s.Admin, "PATCH", s.path("/users/"+id+"/status"), map[string]any{"active": false}), http.StatusNoContent)
+	expect(t, "desactivar", a.do(s.Admin, "PATCH", s.path("/users/"+id+"/status"), map[string]any{"active": false}), http.StatusOK)
 	expect(t, "cookie de usuario desactivado", resp{Code: a.meStatus(c)}, http.StatusUnauthorized)
 	// Al reactivarlo, la cookie de antes NO revive (la versión ya cambió).
-	expect(t, "reactivar", a.do(s.Admin, "PATCH", s.path("/users/"+id+"/status"), map[string]any{"active": true}), http.StatusNoContent)
+	expect(t, "reactivar", a.do(s.Admin, "PATCH", s.path("/users/"+id+"/status"), map[string]any{"active": true}), http.StatusOK)
 	expect(t, "cookie vieja tras reactivar", resp{Code: a.meStatus(c)}, http.StatusUnauthorized)
 	expect(t, "login tras reactivar", resp{Code: a.meStatus(a.login(t, email, testPassword))}, http.StatusOK)
 
@@ -141,7 +141,7 @@ func TestPlataformaCambiaContrasenaDeUsuarioDeOrganizacion(t *testing.T) {
 	id := s.adminUserID(t)
 	expect(t, "plataforma cambia contraseña del admin del taller",
 		a.do(plat, "PUT", "/api/organizations/"+s.OrgID+"/users/"+id, map[string]any{"name": "Admin", "email": s.Email, "password": "Nueva-Clave-987"}),
-		http.StatusNoContent)
+		http.StatusOK)
 	expect(t, "cookie vieja del admin del taller", resp{Code: a.meStatus(s.Admin)}, http.StatusUnauthorized)
 	expect(t, "la plataforma sigue con sesión", resp{Code: a.meStatus(plat)}, http.StatusOK)
 }
@@ -296,12 +296,12 @@ func TestCSRFOrigen(t *testing.T) {
 	if code := post(map[string]string{"Referer": "https://evil.example/pagina"}); code != http.StatusForbidden {
 		t.Errorf("Referer ajeno: %d, quiero 403", code)
 	}
-	if code := post(map[string]string{"Origin": testOrigin}); code != http.StatusOK {
-		t.Errorf("Origin correcto: %d, quiero 200", code)
+	if code := post(map[string]string{"Origin": testOrigin}); code != http.StatusCreated {
+		t.Errorf("Origin correcto: %d, quiero 201", code)
 	}
 	// Sin Origin, un Referer del mismo host también vale.
-	if code := post(map[string]string{"Referer": testOrigin + "/settings/categories"}); code != http.StatusOK {
-		t.Errorf("Referer del mismo host: %d, quiero 200", code)
+	if code := post(map[string]string{"Referer": testOrigin + "/settings/categories"}); code != http.StatusCreated {
+		t.Errorf("Referer del mismo host: %d, quiero 201", code)
 	}
 	// X-Forwarded-Host de un cliente directo (no es un proxy de confianza) no se cree.
 	if code := post(map[string]string{"Origin": "https://evil.example", "X-Forwarded-Host": "evil.example"}); code != http.StatusForbidden {
@@ -337,7 +337,7 @@ func TestAuthenticateInexistenteEInactivoDevuelvenNotFound(t *testing.T) {
 	if _, err := models.Authenticate("no-existe"+unique()+"@ejemplo.com", "Cualquiera-123"); err != models.ErrNotFound {
 		t.Errorf("email inexistente: %v", err)
 	}
-	expect(t, "desactivar", s.app.do(s.Admin, "PATCH", s.path("/users/"+id+"/status"), map[string]any{"active": false}), http.StatusNoContent)
+	expect(t, "desactivar", s.app.do(s.Admin, "PATCH", s.path("/users/"+id+"/status"), map[string]any{"active": false}), http.StatusOK)
 	if _, err := models.Authenticate(email, testPassword); err != models.ErrNotFound {
 		t.Errorf("usuario inactivo: %v", err)
 	}

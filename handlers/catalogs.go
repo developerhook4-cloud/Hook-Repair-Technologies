@@ -8,7 +8,7 @@ import (
 	"hook-repair/models"
 )
 
-func catalogHandlers[T, Input any](resource, created, updated string, createStatus int,
+func catalogHandlers[T, Input any](resource, created, updated string,
 	list func(string, models.ListOptions) (models.Page[T], error), get func(string, string) (*T, error),
 	create func(string, Input) (*T, error), update func(string, string, Input) (*T, error),
 	itemID func(*T) string,
@@ -40,7 +40,7 @@ func catalogHandlers[T, Input any](resource, created, updated string, createStat
 			respondError(c, err, resource)
 			return
 		}
-		mutation(c, createStatus, itemID(out), created)
+		mutation(c, http.StatusCreated, itemID(out), created)
 	}
 	updateHandler := func(c *gin.Context) {
 		id, ok := idParam(c, "id")
@@ -85,7 +85,7 @@ func catalogStatus(kind, what, message string) gin.HandlerFunc {
 // ── Categorías: /api/:orgId/categories ─────────────────────────────────
 
 var ListCategories, GetCategory, CreateCategory, UpdateCategory = catalogHandlers(
-	"category", "Categoría creada exitosamente.", "Categoría actualizada exitosamente.", http.StatusOK,
+	"category", "Categoría creada exitosamente.", "Categoría actualizada exitosamente.",
 	models.GetCategories, models.GetCategory, models.CreateCategory, models.UpdateCategory,
 	func(item *models.Category) string { return item.ID },
 )
@@ -95,7 +95,7 @@ var UpdateCategoryStatus = catalogStatus("categories", "category", "Estado de la
 // ── Marcas: /api/:orgId/brands ─────────────────────────────────────────
 
 var ListBrands, GetBrand, CreateBrand, UpdateBrand = catalogHandlers(
-	"brand", "Marca creada exitosamente.", "Marca actualizada exitosamente.", http.StatusOK,
+	"brand", "Marca creada exitosamente.", "Marca actualizada exitosamente.",
 	models.GetBrands, models.GetBrand, models.CreateBrand, models.UpdateBrand,
 	func(item *models.Brand) string { return item.ID },
 )
@@ -105,7 +105,7 @@ var UpdateBrandStatus = catalogStatus("brands", "brand", "Estado de la marca act
 // ── Modelos: /api/:orgId/models ────────────────────────────────────────
 
 var ListModels, GetModel, CreateModel, UpdateModel = catalogHandlers(
-	"model", "Modelo creado exitosamente.", "Modelo actualizado exitosamente.", http.StatusOK,
+	"model", "Modelo creado exitosamente.", "Modelo actualizado exitosamente.",
 	models.GetDeviceModels, models.GetDeviceModel, models.CreateDeviceModel, models.UpdateDeviceModel,
 	func(item *models.DeviceModel) string { return item.ID },
 )
@@ -115,7 +115,7 @@ var UpdateModelStatus = catalogStatus("models", "model", "Estado del modelo actu
 // ── Servicios: /api/:orgId/services ────────────────────────────────────
 
 var ListServices, GetService, CreateService, UpdateService = catalogHandlers(
-	"service", "Servicio creado exitosamente.", "Servicio actualizado exitosamente.", http.StatusCreated,
+	"service", "Servicio creado exitosamente.", "Servicio actualizado exitosamente.",
 	models.GetServices, models.GetService, models.CreateService, models.UpdateService,
 	func(item *models.Service) string { return item.ID },
 )
@@ -125,7 +125,7 @@ var UpdateServiceStatus = catalogStatus("services", "service", "Estatus del serv
 // ── Clientes: /api/:orgId/clients ──────────────────────────────────────
 
 var ListClients, GetClient, CreateClient, UpdateClient = catalogHandlers(
-	"client", "Cliente creado exitosamente.", "Cliente actualizado exitosamente.", http.StatusOK,
+	"client", "Cliente creado exitosamente.", "Cliente actualizado exitosamente.",
 	models.GetClients, models.GetClient, models.CreateClient, models.UpdateClient,
 	func(item *models.Client) string { return item.ID },
 )
@@ -135,7 +135,7 @@ var UpdateClientStatus = catalogStatus("clients", "client", "Estado del cliente 
 // ── Proveedores: /api/:orgId/suppliers ─────────────────────────────────
 
 var ListSuppliers, GetSupplier, CreateSupplier, UpdateSupplier = catalogHandlers(
-	"supplier", "Proveedor creado exitosamente.", "Proveedor actualizado exitosamente.", http.StatusOK,
+	"supplier", "Proveedor creado exitosamente.", "Proveedor actualizado exitosamente.",
 	models.GetSuppliers, models.GetSupplier, models.CreateSupplier, models.UpdateSupplier,
 	func(item *models.Supplier) string { return item.ID },
 )

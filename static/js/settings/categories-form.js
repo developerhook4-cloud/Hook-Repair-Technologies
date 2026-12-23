@@ -56,7 +56,8 @@
         wrap.toggleAttribute('data-dd-open', !grid.hidden);
       }
       wrap.addEventListener('focusout', (e) => {
-        if (!wrap.contains(e.relatedTarget)) wrap._close();
+        // Sin relatedTarget (clic en Safari, cambio de ventana) decide el clic de fuera.
+        if (e.relatedTarget && !wrap.contains(e.relatedTarget)) wrap._close();
       });
       input.addEventListener('input', () => show(input.value));
       input.addEventListener('click', () => show(input.value));
