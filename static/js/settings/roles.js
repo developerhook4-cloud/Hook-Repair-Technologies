@@ -151,7 +151,6 @@
       empty: 'No se encontraron roles.',
       deleteTitle: 'Eliminar rol',
       deleteQuestion: '¿Está seguro de que desea eliminar el rol',
-      deleted: 'Rol eliminado',
     },
     deletion: {
       reload: async (role) => {
@@ -248,7 +247,7 @@
       }
       select(saved, true);
       await page.load();
-      if (refreshed) ui.toast(result.message || 'Cambios guardados');
+      if (refreshed) ui.toastSaved(!isNew);
       else ui.toast('El rol se guardó. No se pudo recargar el detalle.', 'error');
     } catch (err) {
       ui.error(err, isNew ? 'No se pudo crear el rol.' : 'No se pudo actualizar el rol.');
