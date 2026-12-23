@@ -17,7 +17,7 @@ import (
 // que Avante). Se inicializa una sola vez con InitStore() en main.go.
 var Store *sessions.CookieStore
 
-// SessionName es el nombre de la cookie de sesión (ver cookieName).
+// SessionName es el nombre de la cookie de sesión (ver prefixed).
 const SessionName = "hook_session"
 
 // hostPrefix — con este prefijo el navegador solo acepta la cookie si es Secure,
@@ -93,7 +93,7 @@ type session struct {
 }
 
 func saveSession(w http.ResponseWriter, r *http.Request, data session) error {
-	s := newSession()
+	s := newCookie(SessionName)
 	s.Values["user_id"] = data.userID
 	s.Values["sv"] = data.version
 	s.Values["started"] = data.started.Unix()
@@ -103,7 +103,7 @@ func saveSession(w http.ResponseWriter, r *http.Request, data session) error {
 
 // readSession lee la cookie; ok es false si no hay sesión o ya caducó.
 func readSession(r *http.Request, now time.Time) (data session, ok bool) {
-	s, err := Store.Get(r, cookieName())
+	s, err := Store.Get(r, prefixed(SessionName))
 	if err != nil {
 		return session{}, false
 	}
@@ -118,23 +118,9 @@ func readSession(r *http.Request, now time.Time) (data session, ok bool) {
 // Logout borra la sesión (la cookie del navegador). Invalidar las demás
 // cookies del usuario es aparte: models.InvalidateSessions.
 func Logout(w http.ResponseWriter, r *http.Request) error {
-	s := newSession()
+	s := newCookie(SessionName)
 	s.Options.MaxAge = -1
 	return s.Save(r, w)
-}
-
-// cookieName — en HTTPS lleva el prefijo __Host-; en HTTP el navegador la rechazaría.
-func cookieName() string {
-	if Store.Options.Secure {
-		return hostPrefix + SessionName
-	}
-	return SessionName
-}
-
-func newSession() *sessions.Session {
-	s := sessions.NewSession(Store, cookieName())
-	*s.Options = *Store.Options
-	return s
 }
 
 // Session devuelve el id y la versión de sesiones guardados en la cookie ("" y 0

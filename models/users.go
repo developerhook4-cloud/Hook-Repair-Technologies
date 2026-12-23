@@ -49,15 +49,17 @@ type User struct {
 	Role     string `json:"role"` // alias de roleName (tablas del frontend)
 	Active   bool   `json:"active"`
 	IsActive bool   `json:"isActive"` // alias de active (vista de organizaciones)
+	// TwoFactor — tiene activa la verificación en dos pasos.
+	TwoFactor bool `json:"twoFactor"`
 }
 
-const userColumns = `u.id, u.name, u.email, u.role_id, COALESCE(r.name, 'Sin Rol'), u.active`
+const userColumns = `u.id, u.name, u.email, u.role_id, COALESCE(r.name, 'Sin Rol'), u.active, u.totp_secret IS NOT NULL`
 const userFrom = `users u LEFT JOIN roles r ON r.id = u.role_id`
 const userSelect = "SELECT " + userColumns + " FROM " + userFrom
 
 func scanUser(sc interface{ Scan(...any) error }) (*User, error) {
 	var u User
-	if err := sc.Scan(&u.ID, &u.Name, &u.Email, &u.RoleID, &u.RoleName, &u.Active); err != nil {
+	if err := sc.Scan(&u.ID, &u.Name, &u.Email, &u.RoleID, &u.RoleName, &u.Active, &u.TwoFactor); err != nil {
 		return nil, err
 	}
 	u.Role, u.IsActive = u.RoleName, u.Active
@@ -459,12 +461,7 @@ func UpdateProfile(session *SessionUser, r UpdateProfileRequest) (int64, error) 
 		return session.SessionVersion, updateOwnUser(session, session.SessionVersion, detail, `name=?`, name)
 	}
 	// La contraseña actual se comprueba antes de revelar si el correo ya existe.
-	if err := checkOwnPassword(session.ID, r.OldPassword, newPassword); err != nil {
-		if errors.Is(err, ErrWrongPassword) {
-			if auditErr := recordOwnAudit(db.DB, session, AuditWrongPassword, nil); auditErr != nil {
-				return 0, auditErr
-			}
-		}
+	if err := checkOwnPassword(session, r.OldPassword, newPassword); err != nil {
 		return 0, err
 	}
 	if email != session.Email {
@@ -511,21 +508,29 @@ func updateOwnUser(session *SessionUser, newVersion int64, detail map[string]any
 }
 
 // checkOwnPassword exige la contraseña actual del usuario.
-func checkOwnPassword(userID string, oldPassword *string, newPassword bool) error {
+func checkOwnPassword(u *SessionUser, oldPassword *string, newPassword bool) error {
 	if oldPassword == nil || strings.TrimSpace(*oldPassword) == "" {
 		if newPassword {
 			return Invalid("Debes ingresar tu contraseña actual para poder cambiarla.")
 		}
 		return Invalid("Debes ingresar tu contraseña actual para cambiar el correo electrónico.")
 	}
+	return verifyOwnPassword(u, *oldPassword)
+}
+
+// verifyOwnPassword compara la contraseña actual; un fallo queda en la bitácora.
+func verifyOwnPassword(u *SessionUser, password string) error {
 	var hash string
-	if err := db.DB.QueryRow(`SELECT password_hash FROM users WHERE id = ?`, userID).Scan(&hash); err != nil {
+	if err := db.DB.QueryRow(`SELECT password_hash FROM users WHERE id = ?`, u.ID).Scan(&hash); err != nil {
 		return err
 	}
-	if !CheckPassword(*oldPassword, hash) {
-		return ErrWrongPassword
+	if CheckPassword(password, hash) {
+		return nil
 	}
-	return nil
+	if err := recordOwnAudit(db.DB, u, AuditWrongPassword, nil); err != nil {
+		return err
+	}
+	return ErrWrongPassword
 }
 
 // InvalidateSessions sube la versión de sesiones del usuario: todas sus cookies
@@ -551,6 +556,10 @@ type SessionUser struct {
 	Permissions    []string `json:"permissions"`
 	OrganizationID string   `json:"organizationId"`
 	IsPlatform     bool     `json:"isPlatform"` // su organización es la de plataforma (administra a todas)
+	// TwoFactor — tiene activa la verificación en dos pasos; TwoFactorRequired — su
+	// cuenta está obligada a usarla (administradores y plataforma).
+	TwoFactor         bool `json:"twoFactor"`
+	TwoFactorRequired bool `json:"twoFactorRequired"`
 	// SessionVersion — users.session_version al cargarlo; LoadUser la compara con la de la
 	// cookie para invalidar sesiones viejas. No sale en el JSON.
 	SessionVersion int64 `json:"-"`
@@ -577,6 +586,10 @@ func (u *SessionUser) IsAdmin() bool {
 	return u != nil && u.Can(UpdateUsers) && u.Can(UpdateRoles)
 }
 
+// MissingTwoFactor dice si está obligado a usar la verificación en dos pasos y
+// todavía no la configura.
+func (u *SessionUser) MissingTwoFactor() bool { return u.TwoFactorRequired && !u.TwoFactor }
+
 // CanAll dice si el usuario tiene TODOS los permisos de la lista (regla de
 // escalada: solo se puede otorgar o tocar lo que uno mismo tiene).
 func (u *SessionUser) CanAll(perms []string) bool {
@@ -596,12 +609,12 @@ func loadSessionUser(where string, arg any) (*SessionUser, string, error) {
 	var userActive, roleActive, orgActive bool
 	err := db.DB.QueryRow(`
 		SELECT u.id, u.name, u.email, u.role_id, r.name, r.permissions,
-		       u.organization_id, u.password_hash, u.active, r.active, o.active, o.is_platform, u.session_version
+		       u.organization_id, u.password_hash, u.active, r.active, o.active, o.is_platform, u.session_version, u.totp_secret IS NOT NULL
 		FROM users u
 		JOIN roles r ON r.id = u.role_id
 		JOIN organizations o ON o.id = u.organization_id
 		WHERE u.deleted_at IS NULL AND `+where, arg).
-		Scan(&u.ID, &u.Name, &u.Email, &u.RoleID, &u.Role, &perms, &u.OrganizationID, &hash, &userActive, &roleActive, &orgActive, &u.IsPlatform, &u.SessionVersion)
+		Scan(&u.ID, &u.Name, &u.Email, &u.RoleID, &u.Role, &perms, &u.OrganizationID, &hash, &userActive, &roleActive, &orgActive, &u.IsPlatform, &u.SessionVersion, &u.TwoFactor)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, "", ErrNotFound
 	}
@@ -612,6 +625,7 @@ func loadSessionUser(where string, arg any) (*SessionUser, string, error) {
 		return nil, "", ErrNotFound
 	}
 	u.Permissions = jsonList(perms)
+	u.TwoFactorRequired = totpCipher != nil && (u.IsPlatform || u.IsAdmin())
 	return &u, hash, nil
 }
 

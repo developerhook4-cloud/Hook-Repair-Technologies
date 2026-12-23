@@ -109,6 +109,7 @@ func main() {
 	go db.EnsurePostalCatalog()
 
 	auth.InitStore()
+	models.InitTwoFactor()
 
 	router := setupRouter()
 
@@ -245,7 +246,8 @@ func registerSettingsPages(pages *gin.RouterGroup) {
 	// Configuración
 	pages.GET("/settings", h.Redirect("/settings/organization"))
 	st := pages.Group("/settings")
-	st.GET("/profile", h.SettingsPage("settings-profile", "Perfil", "/static/js/settings/profile.js"))
+	st.GET("/profile", h.SettingsPage("settings-profile", "Perfil",
+		"/static/js/core/two-factor.js", "/static/js/settings/profile.js", "/static/js/settings/profile-two-factor.js"))
 	st.GET("/organization", h.SettingsPage("settings-organization", "Organización", "/static/js/settings/organization.js"))
 	st.GET("/organization/users", h.RequirePagePermission(models.ViewUsers),
 		h.SettingsPage("settings-users", "Empleados",
@@ -283,6 +285,9 @@ func registerAuthAPI(sessionRoutes *gin.RouterGroup, compress gin.HandlerFunc) *
 	authAPI := sessionRoutes.Group("/api/auth", compress, recoverAPI)
 	authAPI.POST("/login", h.Login)
 	authAPI.POST("/logout", h.Logout)
+	authAPI.POST("/2fa/verify", h.VerifyTwoFactor)
+	authAPI.POST("/2fa/setup", h.SetupTwoFactor)
+	authAPI.POST("/2fa/confirm", h.ConfirmTwoFactor)
 	authAPI.GET("/me", h.Me)
 	authAPI.POST("/refresh-token", h.Me) // compatibilidad con el frontend anterior
 
@@ -293,6 +298,8 @@ func registerAuthAPI(sessionRoutes *gin.RouterGroup, compress gin.HandlerFunc) *
 
 	// Perfil del usuario con sesión.
 	api.PUT("/users/me", h.UpdateProfile)
+	api.POST("/users/me/2fa/disable", h.DisableTwoFactor)
+	api.POST("/users/me/2fa/backup-codes", h.RegenerateBackupCodes)
 	return api
 }
 
@@ -314,6 +321,7 @@ func registerOrganizationAPI(api *gin.RouterGroup) {
 	orgs.POST("/:id/users", h.RequirePermission(models.UpdateOrganizations), h.CreateOrganizationUser)
 	orgs.PUT("/:id/users/:userId", h.RequirePermission(models.UpdateOrganizations), h.UpdateOrganizationUser)
 	orgs.PATCH("/:id/users/:userId/status", h.RequirePermission(models.DeleteOrganizations), h.UpdateOrganizationUserStatus)
+	orgs.DELETE("/:id/users/:userId/2fa", h.RequirePermission(models.UpdateOrganizations), h.ResetOrganizationUserTwoFactor)
 	orgs.DELETE("/:id/users/:userId", h.RequirePermission(models.DeleteOrganizations), h.DeleteOrganizationUser)
 }
 
@@ -324,6 +332,7 @@ func registerTenantAPI(api *gin.RouterGroup) {
 		h.ListRoles, h.GetRole, h.CreateRole, h.UpdateRole, h.UpdateRoleStatus, h.DeleteRole)
 	registerCRUD(tenant, "/users", models.ViewUsers, models.UpdateUsers, models.DeleteUsers,
 		h.ListUsers, h.GetUser, h.CreateUser, h.UpdateUser, h.UpdateUserStatus, h.DeleteUser)
+	tenant.DELETE("/users/:id/2fa", h.RequirePermission(models.UpdateUsers), h.ResetUserTwoFactor)
 	registerCRUD(tenant, "/categories", models.ViewCatalogs, models.UpdateCatalogs, models.DeleteCatalogs,
 		h.ListCategories, h.GetCategory, h.CreateCategory, h.UpdateCategory, h.UpdateCategoryStatus, h.DeleteCategory)
 	tenant.GET("/brands/:id/delete-impact", h.RequirePermission(models.DeleteCatalogs), h.GetBrandDeleteImpact)
