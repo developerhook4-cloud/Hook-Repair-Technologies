@@ -16,4 +16,5 @@ aplicación en local con las instrucciones del `README.md`.
 ## Qué revisa el CI
 
 Cada pull request y cada push a `main` corren `gitleaks`, `govulncheck`, `gosec` y
-CodeQL. Un hallazgo de los tres primeros impide el despliegue.
+CodeQL. Un hallazgo de los tres primeros impide el despliegue. Los controles y los plazos de
+corrección están en `docs/SEGURIDAD.md`.

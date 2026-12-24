@@ -58,6 +58,9 @@ func buildDSN() string {
 	// cuando tu app corre DENTRO de Railway. Por eso probamos primero la
 	// pública y solo caemos a la interna si no existe.
 	if raw := os.Getenv("MYSQL_PUBLIC_URL"); raw != "" {
+		if env.IsProduction() {
+			log.Print("ADVERTENCIA: MYSQL_PUBLIC_URL está definida en producción; esa conexión sale a internet sin cifrar. Quítala y deja MYSQL_URL.")
+		}
 		return parseMySQLURL(raw)
 	}
 	if raw := os.Getenv("MYSQL_URL"); raw != "" {
