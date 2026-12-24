@@ -191,3 +191,13 @@ func TestCRMLegacyDuplicateCanBeEdited(t *testing.T) {
 		t.Errorf("se esperaban dos proveedores históricos, se encontraron %d", count)
 	}
 }
+
+func TestClientNameLimit(t *testing.T) {
+	s := newShop(t)
+	body := func(length int) map[string]any {
+		return map[string]any{"name": strings.Repeat("ñ", length), "phone1": "6621234567"}
+	}
+	expect(t, "alta con 151 caracteres", s.app.do(s.Admin, http.MethodPost, s.path("/clients"), body(151)), http.StatusBadRequest)
+	id := s.create(t, "/clients", body(150))
+	expect(t, "edición con 151 caracteres", s.app.do(s.Admin, http.MethodPut, s.path("/clients/"+id), body(151)), http.StatusBadRequest)
+}

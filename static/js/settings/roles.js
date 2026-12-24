@@ -42,7 +42,6 @@
 
   const editable = () => canUpdate && (creating || !!selected) && !lockReason(original());
   const currentPayload = () => rolePermissions.payload(fields, original());
-  const searchText = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
   function paintSelection() {
     list.querySelectorAll('[data-role-id]').forEach((button) => {
@@ -70,8 +69,8 @@
   }
 
   function renderPermissions() {
-    const term = searchText(searchPerms.value.trim());
-    const visible = (modules || []).filter((module) => searchText(module.name).includes(term));
+    const term = ui.norm(searchPerms.value.trim());
+    const visible = (modules || []).filter((module) => ui.norm(module.name).includes(term));
     permissionList.innerHTML = visible.map((module) => `
       <fieldset class="role-module">
         <legend class="sr-only">${esc(module.name)}</legend>

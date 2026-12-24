@@ -44,8 +44,8 @@
     return t.content.firstElementChild;
   };
 
-  /** Normaliza texto para búsquedas (sin mayúsculas). */
-  ui.norm = (v) => (v === null || v === undefined ? '' : String(v).toLowerCase());
+  /** Normaliza texto para buscar sin distinguir mayúsculas ni acentos. */
+  ui.norm = (v) => String(v ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 
   // ── Toast ───────────────────────────────────────────────────────────
 

@@ -10,7 +10,7 @@
     async function loadIcons() {
       if (!iconsCache) {
         const raw = await fetch('/static/data/icons.json').then((r) => r.json());
-        iconsCache = raw.map(([name, style, terms]) => ({ name, style, terms: terms || [] }));
+        iconsCache = raw.map(([name, style, terms]) => ({ name, style, terms: [name, ...(terms || [])].map(ui.norm) }));
       }
       return iconsCache;
     }
@@ -41,8 +41,8 @@
         const request = ++search;
         const icons = await loadIcons();
         if (request !== search || !container.isConnected) return;
-        const t = term.trim().toLowerCase();
-        const found = (t ? icons.filter((i) => i.name.includes(t) || i.terms.some((s) => String(s).includes(t))) : icons).slice(0, 40);
+        const t = ui.norm(term.trim());
+        const found = (t ? icons.filter((i) => i.terms.some((value) => value.includes(t))) : icons).slice(0, 40);
         grid.innerHTML = found
           .map(
             (i) => `<button type="button" data-icon="${i.style} fa-${i.name}" title="${esc(i.name)}"

@@ -114,11 +114,14 @@ func strVal(p *string) string {
 	return strings.TrimSpace(*p)
 }
 
+// maxClientNameLen — igual que MAX_CLIENT_NAME en static/js/settings/clients-form.js.
+const maxClientNameLen = 150
+
 // validate — reglas del cliente.
 func (r *ClientRequest) validate() error {
 	name := strVal(r.Name)
-	if name == "" || runeLen(name) > 200 {
-		return Invalid("El nombre debe tener entre 1 y 200 caracteres.")
+	if name == "" || runeLen(name) > maxClientNameLen {
+		return Invalid("El nombre debe tener entre 1 y %d caracteres.", maxClientNameLen)
 	}
 	// Los teléfonos se guardan solo con dígitos (y "+" al inicio): KAN-145.
 	var err error

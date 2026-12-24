@@ -64,6 +64,9 @@
     const touched = {};
     const api = {
       values: () => ui.formValues(form),
+      touch(name) {
+        touched[name] = true;
+      },
       errors() {
         const vals = api.values();
         const errs = {};
