@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+
+	"hook-repair/models"
 )
 
 // Pruebas unitarias (sin base de datos) de SecurityHeaders (HSTS), SameOrigin
@@ -122,6 +124,46 @@ func resetLimiter() {
 	loginLimiter.byEmail = map[string][]time.Time{}
 	loginLimiter.byEmailIP = map[string][]time.Time{}
 	loginLimiter.lastSweep = time.Time{}
+}
+
+// loginFailed anota un intento que falló: se reserva y no se retira.
+func loginFailed(ip, email string) { reserveLogin(ip, email) }
+
+func TestLimitadorRetiraSoloElIntentoQueNoFallo(t *testing.T) {
+	resetLimiter()
+	loginFailed("4.4.4.4", "a@x.com")
+	release, ok := reserveLogin("4.4.4.4", "a@x.com")
+	if !ok {
+		t.Fatal("el segundo intento no debía quedar bloqueado")
+	}
+	release()
+	for name, m := range map[string]map[string][]time.Time{
+		"IP": loginLimiter.byIP, "email": loginLimiter.byEmail, "email+IP": loginLimiter.byEmailIP,
+	} {
+		if len(m) != 1 {
+			t.Errorf("%s: %d claves, quiero 1", name, len(m))
+		}
+		for _, fails := range m {
+			if len(fails) != 1 {
+				t.Errorf("%s: quedaron %d fallos, quiero 1", name, len(fails))
+			}
+		}
+	}
+	resetLimiter()
+	release, _ = reserveLogin("4.4.4.4", "")
+	release()
+	if len(loginLimiter.byIP) != 0 {
+		t.Error("retirar el único intento debe borrar la clave")
+	}
+}
+
+func TestLimitadorNoGuardaCorreosImposibles(t *testing.T) {
+	if got := normalizeLoginEmail(strings.Repeat("a", models.MaxEmailLen) + "@x.com"); got != "" {
+		t.Errorf("un correo de más de %d caracteres debe contar como vacío, llegó de %d", models.MaxEmailLen, len(got))
+	}
+	if got := normalizeLoginEmail("  Ana@X.com "); got != "ana@x.com" {
+		t.Errorf("correo normalizado = %q", got)
+	}
 }
 
 func TestLimitadorContadoresIndependientes(t *testing.T) {

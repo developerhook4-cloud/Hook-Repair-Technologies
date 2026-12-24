@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/gorilla/sessions"
 
@@ -16,14 +17,24 @@ import (
 // que Avante). Se inicializa una sola vez con InitStore() en main.go.
 var Store *sessions.CookieStore
 
-// SessionName es el nombre de la cookie de sesión.
+// SessionName es el nombre de la cookie de sesión (ver cookieName).
 const SessionName = "hook_session"
+
+// hostPrefix — con este prefijo el navegador solo acepta la cookie si es Secure,
+// de Path=/ y sin Domain: un subdominio no puede plantar una suya.
+const hostPrefix = "__Host-"
 
 // minSecretLen — largo mínimo (en bytes) de SESSION_SECRET.
 const minSecretLen = 32
 
-// sessionMaxAge — duración de la sesión: 7 días (lo mismo que duraba el refresh token).
-const sessionMaxAge = 86400 * 7
+const (
+	// sessionIdle — sin actividad durante este tiempo, la sesión se cierra.
+	sessionIdle = 8 * time.Hour
+	// sessionMaxAge — con actividad o sin ella, hay que volver a entrar tras este tiempo.
+	sessionMaxAge = 7 * 24 * time.Hour
+	// touchEvery — cada cuánto se renueva la cookie de quien sigue activo.
+	touchEvery = 5 * time.Minute
+)
 
 // InitStore prepara el store de sesiones. La clave de firma sale de
 // SESSION_SECRET (mínimo 32 bytes). En producción es OBLIGATORIA: si falta o es
@@ -44,11 +55,11 @@ func InitStore() {
 	}
 
 	Store = sessions.NewCookieStore([]byte(secret))
-	// El codec de securecookie también caduca a 7 días (por defecto aceptaba 30).
-	Store.MaxAge(sessionMaxAge)
+	// El codec de securecookie también caduca (por defecto aceptaba 30 días).
+	Store.MaxAge(int(sessionIdle.Seconds()))
 	Store.Options = &sessions.Options{
 		Path:     "/",
-		MaxAge:   sessionMaxAge,
+		MaxAge:   int(sessionIdle.Seconds()),
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
 		Secure:   cookieSecure(),
@@ -58,10 +69,50 @@ func InitStore() {
 // Login guarda en la sesión el id del usuario y su versión de sesiones
 // (users.session_version): si luego cambia en la base, la cookie deja de valer.
 func Login(w http.ResponseWriter, r *http.Request, userID string, version int64) error {
+	now := time.Now()
+	return saveSession(w, r, session{userID: userID, version: version, started: now, seen: now})
+}
+
+// Touch renueva la cookie de una sesión vigente para que no se cierre por
+// inactividad. Conserva la fecha de inicio: la duración máxima no se alarga.
+func Touch(w http.ResponseWriter, r *http.Request) error {
+	now := time.Now()
+	s, ok := readSession(r, now)
+	if !ok || now.Sub(s.seen) < touchEvery {
+		return nil
+	}
+	s.seen = now
+	return saveSession(w, r, s)
+}
+
+// session — lo que guarda la cookie.
+type session struct {
+	userID        string
+	version       int64
+	started, seen time.Time
+}
+
+func saveSession(w http.ResponseWriter, r *http.Request, data session) error {
 	s := newSession()
-	s.Values["user_id"] = userID
-	s.Values["sv"] = version
+	s.Values["user_id"] = data.userID
+	s.Values["sv"] = data.version
+	s.Values["started"] = data.started.Unix()
+	s.Values["seen"] = data.seen.Unix()
 	return s.Save(r, w)
+}
+
+// readSession lee la cookie; ok es false si no hay sesión o ya caducó.
+func readSession(r *http.Request, now time.Time) (data session, ok bool) {
+	s, err := Store.Get(r, cookieName())
+	if err != nil {
+		return session{}, false
+	}
+	userID, _ := s.Values["user_id"].(string)
+	version, _ := s.Values["sv"].(int64)
+	started, _ := s.Values["started"].(int64) // 0 en cookies de antes de esta regla: caducadas
+	seen, _ := s.Values["seen"].(int64)
+	data = session{userID: userID, version: version, started: time.Unix(started, 0), seen: time.Unix(seen, 0)}
+	return data, userID != "" && now.Sub(data.started) < sessionMaxAge && now.Sub(data.seen) < sessionIdle
 }
 
 // Logout borra la sesión (la cookie del navegador). Invalidar las demás
@@ -72,29 +123,28 @@ func Logout(w http.ResponseWriter, r *http.Request) error {
 	return s.Save(r, w)
 }
 
+// cookieName — en HTTPS lleva el prefijo __Host-; en HTTP el navegador la rechazaría.
+func cookieName() string {
+	if Store.Options.Secure {
+		return hostPrefix + SessionName
+	}
+	return SessionName
+}
+
 func newSession() *sessions.Session {
-	s := sessions.NewSession(Store, SessionName)
+	s := sessions.NewSession(Store, cookieName())
 	*s.Options = *Store.Options
 	return s
 }
 
-// UserID devuelve el id guardado en la sesión ("" si no hay sesión).
-func UserID(r *http.Request) string {
-	id, _ := Session(r)
-	return id
-}
-
 // Session devuelve el id y la versión de sesiones guardados en la cookie ("" y 0
-// si no hay sesión). Una cookie emitida antes de existir la versión no la trae:
-// cuenta como 0, que es el valor inicial de la base.
+// si no hay sesión o ya caducó).
 func Session(r *http.Request) (userID string, version int64) {
-	s, err := Store.Get(r, SessionName)
-	if err != nil {
+	s, ok := readSession(r, time.Now())
+	if !ok {
 		return "", 0
 	}
-	userID, _ = s.Values["user_id"].(string)
-	version, _ = s.Values["sv"].(int64)
-	return userID, version
+	return s.userID, s.version
 }
 
 // cookieSecure — la cookie solo viaja por HTTPS: siempre en producción, y fuera

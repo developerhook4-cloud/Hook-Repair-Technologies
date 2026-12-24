@@ -91,7 +91,7 @@ func (r *SaveServiceRequest) validate(orgID string) error {
 		label string
 		v     *float64
 	}{{"precio", r.RetailPrice}, {"precio público", r.PublicPrice}, {"precio distribuidor", r.DistributorPrice}} {
-		if p.v == nil || *p.v < 0 || *p.v > maxServicePrice || !has2Decimals(*p.v) {
+		if p.v == nil || *p.v < 0 || *p.v > maxPrice || !has2Decimals(*p.v) {
 			return Invalid("El %s debe estar entre 0 y 999,999,999.99 con máximo 2 decimales.", p.label)
 		}
 	}
@@ -166,8 +166,8 @@ func UpdateService(orgID, id string, r SaveServiceRequest) (*Service, error) {
 	return GetService(orgID, id)
 }
 
-// maxServicePrice — tope de los precios de un servicio (999,999,999.99).
-const maxServicePrice = 999999999.99
+// maxPrice — tope de los precios de servicios y productos (999,999,999.99).
+const maxPrice = 999999999.99
 
 // serviceNameTaken da 409 si otro servicio vivo de la organización ya tiene ese
 // nombre (la colación _ci ignora mayúsculas y acentos).

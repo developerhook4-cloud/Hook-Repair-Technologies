@@ -5,7 +5,6 @@ import (
 	"errors"
 	"regexp"
 	"strings"
-	"unicode"
 )
 
 // ── Eliminar ───────────────────────────────────────────────────────────
@@ -118,18 +117,11 @@ func rejectOpenPurchaseOrder(tx *sql.Tx, kind, orgID, id string) error {
 
 // DeleteUser elimina un usuario (no puede ser el último administrador).
 func DeleteUser(actor *SessionUser, orgID, userID string) error {
-	u, err := GetUser(orgID, userID)
-	if err != nil {
-		return err
-	}
-	if err := ensureCanTouchUser(actor, orgID, u); err != nil {
-		return err
-	}
 	// Comprobar y eliminar van en una sola transacción con el candado de la
 	// organización: dos eliminaciones simultáneas no pueden dejarla sin
 	// administrador (KAN-154).
 	return withTx(func(tx *sql.Tx) error {
-		if err := lockOrganization(tx, orgID); err != nil {
+		if err := lockTouchableUser(tx, actor, orgID, userID); err != nil {
 			return err
 		}
 		if err := ensureAdminRemains(tx, orgID, userID, ""); err != nil {
@@ -144,18 +136,11 @@ func DeleteUser(actor *SessionUser, orgID, userID string) error {
 
 // DeleteRole elimina un rol que ya no tenga usuarios.
 func DeleteRole(actor *SessionUser, orgID, roleID string) error {
-	role, err := GetRole(orgID, roleID)
-	if err != nil {
-		return err
-	}
-	if err := ensureCanModifyRole(actor, orgID, role); err != nil {
-		return err
-	}
 	// La cuenta de usuarios y la baja del rol van bajo el candado de la
 	// organización: asignar un usuario al rol toma el mismo candado, así no queda
 	// nadie con un rol eliminado (KAN-154).
 	return withTx(func(tx *sql.Tx) error {
-		if err := lockOrganization(tx, orgID); err != nil {
+		if err := lockModifiableRole(tx, actor, orgID, roleID); err != nil {
 			return err
 		}
 		users, err := countRoleUsers(tx, orgID, roleID)
@@ -294,44 +279,16 @@ func ensureAdminRemains(q queryer, orgID, userID, roleID string) error {
 
 // ── Validaciones compartidas ───────────────────────────────────────────
 
-// ValidatePassword — mínimo 8 caracteres, con al menos una letra y un número.
-func ValidatePassword(p string) error {
-	if runeLen(p) < 8 {
-		return Invalid("La contraseña debe tener al menos 8 caracteres.")
-	}
-	if len(p) > 72 {
-		return Invalid("La contraseña no puede pasar de 72 caracteres.")
-	}
-	var letter, digit bool
-	for _, r := range p {
-		switch {
-		case unicode.IsLetter(r):
-			letter = true
-		case unicode.IsDigit(r):
-			digit = true
-		}
-	}
-	if !letter || !digit {
-		return Invalid("La contraseña debe tener al menos una letra y un número.")
-	}
-	return nil
-}
-
 var phoneChars = regexp.MustCompile(`^[0-9+\-\s().]+$`)
 
 // phoneLength — dígitos de un teléfono mexicano sin lada de país.
 const phoneLength = 10
 
-// phoneDigits valida el teléfono y devuelve sus 10 dígitos. Se permiten +,
+// phoneDigitsKeeping valida el teléfono y devuelve sus 10 dígitos. Se permiten +,
 // espacios, guiones, puntos y paréntesis al escribirlo; el prefijo +52 o 52
-// (12 dígitos en total) se quita. Cualquier otro largo es error.
-func phoneDigits(label, phone string, required bool) (string, error) {
-	return phoneDigitsKeeping(label, phone, required, nil)
-}
-
-// phoneDigitsKeeping es phoneDigits, pero un número cuyos dígitos ya están
-// guardados en el registro que se edita (`stored`) se acepta aunque no tenga 10:
-// son teléfonos de antes de la regla y no deben bloquear otras ediciones.
+// (12 dígitos en total) se quita. Cualquier otro largo es error, salvo que los
+// dígitos ya estén guardados en el registro que se edita (`stored`): son
+// teléfonos de antes de la regla y no deben bloquear otras ediciones.
 func phoneDigitsKeeping(label, phone string, required bool, stored map[string]bool) (string, error) {
 	phone = strings.TrimSpace(phone)
 	if phone == "" {
@@ -354,13 +311,6 @@ func phoneDigitsKeeping(label, phone string, required bool, stored map[string]bo
 		return "", Invalid("El %s debe tener exactamente 10 dígitos.", label)
 	}
 	return digits, nil
-}
-
-// validPhone — solo números (se permiten +, espacios, guiones y paréntesis) y
-// exactamente 10 dígitos; acepta el prefijo +52 / 52.
-func validPhone(label, phone string, required bool) error {
-	_, err := phoneDigits(label, phone, required)
-	return err
 }
 
 // rfcPattern — RFC de persona moral (12) o física (13), formato del SAT.

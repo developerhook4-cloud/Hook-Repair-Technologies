@@ -355,8 +355,8 @@ func TestValidaciones_TextosDeProducto(t *testing.T) {
 		value any
 		want  string
 	}{
-		{"stockWarning", -1, "El stock mínimo debe ser 0 o mayor."},
-		{"minimumReorderPoint", -1, "El punto de reorden debe ser 0 o mayor."},
+		{"stockWarning", -1, "El stock mínimo debe estar entre 0 y 1,000,000."},
+		{"minimumReorderPoint", -1, "El punto de reorden debe estar entre 0 y 1,000,000."},
 		{"imageUrl", "ftp://ejemplo.com/imagen.jpg", "La URL de la imagen no es válida."},
 	} {
 		r := s.app.do(s.Admin, "POST", s.path("/products"), s.productBody(t, map[string]any{tc.field: tc.value}))

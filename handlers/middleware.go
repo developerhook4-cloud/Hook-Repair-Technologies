@@ -183,6 +183,9 @@ func LoadUser() gin.HandlerFunc {
 			switch {
 			case err == nil && u.SessionVersion == version:
 				c.Set(ctxUser, u)
+				if err := auth.Touch(c.Writer, c.Request); err != nil {
+					log.Printf("Renovar cookie de sesión del usuario %s: %v", id, err)
+				}
 			case err != nil && !errors.Is(err, models.ErrNotFound):
 				if IsAPIPath(c.Request.URL.Path) {
 					respondError(c, err, "session")

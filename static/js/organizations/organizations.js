@@ -35,7 +35,7 @@
                 } else if (c.type === 'action') {
                   v = `<div class="org-table__actions">
                          ${canUpdate ? `<button type="button" data-act="edit" class="org-table__btn org-table__btn--edit" aria-label="Editar" title="Editar">${ui.icon('pencil')}</button>` : ''}
-                         ${canDelete && !(Hook.user && r.id === Hook.user.id) ? `<button type="button" data-act="delete" class="org-table__btn org-table__btn--delete" aria-label="Eliminar" title="Eliminar">${ui.icon('trash-can')}</button>` : ''}
+                         ${canDelete && !Hook.isOwnUser(r) ? `<button type="button" data-act="delete" class="org-table__btn org-table__btn--delete" aria-label="Eliminar" title="Eliminar">${ui.icon('trash-can')}</button>` : ''}
                        </div>`;
                 } else if (onRow && c.key === 'name') {
                   v = `<button type="button" class="org-table__select" data-org-select="${esc(r.id)}" aria-controls="orgDetail" aria-expanded="${r.id === selectedId}">${esc(r.name)}</button>`;
@@ -325,16 +325,20 @@
     let roleId = editing
       ? user.roleId
       : (roleItems.find((r) => String(r.name).toLowerCase() === 'administrador') || roleItems[0] || {}).id;
+    // El servidor solo acepta el correo y la contraseña propios desde Perfil.
+    const own = editing && Hook.isOwnUser(user);
+    const ownAttrs = 'readonly placeholder="Se cambia en Perfil"';
+    const passwordAttrs = editing ? 'placeholder="Déjala vacía para no cambiarla"' : '';
     const m = appModal(
       editing ? 'Editar empleado' : 'Nuevo empleado',
       `<form class="form-stack" novalidate>
          <p class="org-modal__intro">${editing ? 'Editar un usuario' : 'Registrar un nuevo usuario'} de la organización <strong>${esc(org.name)}</strong>.</p>
          ${input('Nombre completo', 'name', editing ? user.name : '')}
-         ${input('Email', 'email', editing ? user.email : '', 'email')}
+         ${input('Email', 'email', editing ? user.email : '', 'email', own ? ownAttrs : '')}
          <div class="form-field">${ui.ddLabel('Rol', 'ddUserRole', { className: 'label-normal form-field__label' })}<div id="ddUserRole"></div></div>
-         ${input(editing ? 'Nueva contraseña (opcional)' : 'Contraseña', 'password', '', 'password', editing ? 'placeholder="Déjala vacía para no cambiarla"' : '')}
+         ${input(editing ? 'Nueva contraseña (opcional)' : 'Contraseña', 'password', '', 'password', own ? ownAttrs : passwordAttrs)}
          <span class="label-small field__hint org-modal__hint">${ui.PASSWORD_HINT}</span>
-         ${input('Confirmar contraseña', 'confirmPassword', '', 'password')}
+         ${input('Confirmar contraseña', 'confirmPassword', '', 'password', own ? ownAttrs : '')}
          ${editing ? `<div class="form-field">${ui.ddLabel('Estado', 'ddUserStatus', { className: 'label-normal form-field__label' })}<div id="ddUserStatus"></div></div>` : ''}
          <div class="org-modal__buttons">
            <button type="button" data-close class="btn btn--light btn--lg">Cancelar</button>

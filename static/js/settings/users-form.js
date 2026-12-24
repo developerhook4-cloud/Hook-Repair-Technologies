@@ -6,8 +6,8 @@
   Hook.userForm = function (endpoint, load) {
     const emailRe = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
-    const plain = (label, name, value, placeholder, type = 'text') =>
-      ui.field({ label, name, value, placeholder, type, extra: 'autocomplete="off"' });
+    const plain = (label, name, value, placeholder, type = 'text', readonly = false) =>
+      ui.field({ label, name, value, placeholder, type, readonly, extra: 'autocomplete="off"' });
 
     async function openModal(user) {
       try {
@@ -23,6 +23,9 @@
       const passwordId = ui.id('user-password');
       const confirmId = ui.id('user-confirm-password');
       const u = user || {};
+      // El servidor solo acepta el correo y la contraseña propios desde Perfil.
+      const own = editing && Hook.isOwnUser(user);
+      const passwordPlaceholder = own ? 'Se cambia en Perfil' : 'Déjala vacía para no cambiarla';
       const cur = { roleId: editing ? u.roleId : null, active: editing ? u.active : true };
       const m = ui.modal(`
         <div class="modal-card modal-card--sm modal-card--visible">
@@ -30,16 +33,16 @@
             ${ui.modalHeader(editing ? 'Editar empleado' : 'Crear empleado')}
             <div class="form-stack form-stack--roomy" data-form>
               ${plain('Nombre', 'name', u.name, 'Nombre del empleado')}
-              ${plain('Email', 'email', u.email, 'email@empresa.com', 'email')}
+              ${plain('Email', 'email', u.email, 'email@empresa.com', 'email', own)}
               <div class="field">
                 <label for="${passwordId}" class="label-normal field__label">${editing ? 'Nueva contraseña (opcional)' : 'Contraseña'}</label>
-                <input id="${passwordId}" type="password" name="password" aria-describedby="${passwordId}-hint" placeholder="${editing ? 'Déjala vacía para no cambiarla' : 'Introduzca una contraseña'}" autocomplete="new-password"
+                <input id="${passwordId}" type="password" name="password" aria-describedby="${passwordId}-hint" placeholder="${editing ? passwordPlaceholder : 'Introduzca una contraseña'}" ${own ? 'readonly' : ''} autocomplete="new-password"
                        class="input" />
                 <span id="${passwordId}-hint" data-pass-hint class="label-small field__hint">${ui.PASSWORD_HINT}</span>
               </div>
               <div class="field">
                 <label for="${confirmId}" class="label-normal field__label">Confirmar contraseña</label>
-                <input id="${confirmId}" type="password" name="confirmPassword" aria-describedby="${confirmId}-error" placeholder="Confirme la contraseña" autocomplete="new-password"
+                <input id="${confirmId}" type="password" name="confirmPassword" aria-describedby="${confirmId}-error" placeholder="${own ? passwordPlaceholder : 'Confirme la contraseña'}" ${own ? 'readonly' : ''} autocomplete="new-password"
                        class="input" />
                 <span id="${confirmId}-error" data-mismatch class="label-small field__error" hidden></span>
               </div>

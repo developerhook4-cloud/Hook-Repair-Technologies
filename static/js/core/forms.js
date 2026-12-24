@@ -127,14 +127,11 @@
     }
   };
 
-  /** Contraseña segura: 8+ caracteres, con al menos una letra y un número. */
-  ui.passwordError = (v) => {
-    const t = String(v || '');
-    if (t.length < 8) return 'La contraseña debe tener al menos 8 caracteres.';
-    if (!/[A-Za-zÁÉÍÓÚáéíóúÑñÜü]/.test(t) || !/[0-9]/.test(t)) return 'La contraseña debe tener al menos una letra y un número.';
-    return '';
-  };
-  ui.PASSWORD_HINT = 'Mínimo 8 caracteres, con al menos una letra y un número.';
+  /** Contraseña nueva: 12+ caracteres. El servidor rechaza además las más usadas. */
+  const PASSWORD_MIN = 12;
+  ui.PASSWORD_HINT = `Mínimo ${PASSWORD_MIN} caracteres. Una frase es más fácil de recordar.`;
+  ui.passwordError = (v) =>
+    [...String(v || '')].length < PASSWORD_MIN ? `La contraseña debe tener al menos ${PASSWORD_MIN} caracteres.` : '';
 
   /** RFC con formato del SAT: 12 (persona moral) o 13 (persona física) caracteres. */
   ui.isRFC = (v) => /^[A-ZÑ&]{3,4}[0-9]{6}[A-Z0-9]{3}$/.test(String(v || '').trim().toUpperCase());
@@ -147,6 +144,6 @@
     pattern: (re) => [(v) => !v || re.test(v), 'El formato ingresado no es válido.'],
     url: [(v) => ui.isHttpUrl(v), 'Debe ser una URL http o https válida (ej. https://ejemplo.com).'],
     phone: [(v) => ui.isPhone(v), 'Debe tener exactamente 10 dígitos.'],
-    password: [(v) => !v || !ui.passwordError(v), 'Mínimo 8 caracteres, con al menos una letra y un número.'],
+    password: [(v) => !v || !ui.passwordError(v), `Mínimo ${PASSWORD_MIN} caracteres.`],
   };
 })();
