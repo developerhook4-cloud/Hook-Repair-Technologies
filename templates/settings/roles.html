@@ -1,53 +1,52 @@
 {{define "settings-roles"}}{{template "layout-start" .}}
-<div id="scrollContainer" class="page-card">
-  <div class="page-card__inner">
-    <h2 class="heading-5 page-title">Roles, permisos y accesos.</h2>
-
-    <div class="role-tabs" id="tabs">
-      <button type="button" data-tab="roles" aria-controls="tabRoles" aria-pressed="true" class="role-tab">
-        <span class="label-normal role-tab__title">Roles</span>
-        <span class="role-tab__text">Configuración de roles.</span>
-      </button>
-      <button type="button" data-tab="permisos" aria-controls="tabPerms" aria-pressed="false" class="role-tab">
-        <span class="label-normal role-tab__title">Permisos</span>
-        <span class="role-tab__text">Controlar a que pueda acceder cada rol.</span>
-      </button>
+<div class="roles-workspace">
+  <section class="page-card page-card--panel roles-sidebar" aria-labelledby="rolesListTitle">
+    <div class="roles-sidebar__header">
+      <div class="roles-sidebar__title-row">
+        <h2 id="rolesListTitle" class="heading-5">Roles</h2>
+        {{if .Can "Roles.Update"}}
+        <button id="addRoleBtn" type="button" class="btn btn--primary" aria-controls="roleEditor">
+          <i class="fa-solid fa-plus" aria-hidden="true"></i> Nuevo rol
+        </button>
+        {{end}}
+      </div>
+      <div class="search-box">
+        <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+        <input id="searchRoles" type="search" aria-label="Buscar roles" placeholder="Buscar roles" autocomplete="off" />
+      </div>
     </div>
+    <div id="rolesList" class="roles-sidebar__list"></div>
+    <nav id="pager" aria-label="Páginas de roles"></nav>
+  </section>
 
-    {{/* Pestaña Roles */}}
-    <section id="tabRoles" class="role-section">
-      <div class="role-panel">
-        <div class="role-panel__bar">
-          <div class="search-box search-box--compact">
-            <i class="fa-solid fa-magnifying-glass"></i>
-            <input id="searchRoles" type="text" aria-label="Buscar rol" placeholder="Buscar rol..." autocomplete="off" />
-          </div>
-          <button id="addRoleBtn" type="button" class="btn btn--primary role-panel__add">
-            <i class="fa-solid fa-plus"></i> Agregar nuevo rol
-          </button>
+  <section id="roleEditor" class="page-card page-card--panel role-editor" aria-labelledby="roleEditorTitle">
+    <header class="role-editor__header">
+      <h2 id="roleEditorTitle" class="heading-5" tabindex="-1">Selecciona un rol</h2>
+      <p id="roleEditorNote" class="body-normal">Elige un rol de la lista para consultar sus permisos.</p>
+    </header>
+    <form id="roleForm" hidden novalidate>
+      <div class="role-editor__body">
+        <div class="field role-editor__name">
+          <label for="roleName" class="label-normal field__label">Nombre del rol</label>
+          <input id="roleName" name="name" type="text" class="input" maxlength="100" aria-required="true" autocomplete="off" />
         </div>
-        <div id="rolesList" class="roles-list"></div>
-      </div>
-      <div id="pager"></div>
-    </section>
-
-    {{/* Pestaña Permisos */}}
-    <section id="tabPerms" class="role-section" hidden>
-      <div class="role-panel">
-        <div class="role-panel__bar">
-          <div class="search-box search-box--compact search-box--perms">
-            <i class="fa-solid fa-magnifying-glass"></i>
-            <input id="searchPerms" type="text" aria-label="Buscar permisos" placeholder="Buscar permisos (inventario, pos, rec...)" autocomplete="off" />
+        <div class="role-editor__permissions-header">
+          <h3 id="rolePermissionsTitle" class="heading-6">Permisos por módulo</h3>
+          <div class="search-box">
+            <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+            <input id="searchPerms" type="search" aria-label="Buscar módulos" placeholder="Buscar módulos" autocomplete="off" />
           </div>
-          <div id="ddRole" class="role-panel__select"></div>
         </div>
-        <div id="permsList" class="perms-list"></div>
+        <p id="rolePermissionsStatus" class="body-normal role-editor__status" role="status" hidden></p>
+        <button id="retryPermissions" type="button" class="btn btn--outline" hidden>Volver a cargar los permisos</button>
+        <fieldset id="permsList" class="role-editor__permissions" aria-labelledby="rolePermissionsTitle"></fieldset>
+        <p id="roleFormHint" class="label-small field__error" role="status" hidden></p>
       </div>
-      <div class="perms-actions">
-        <button id="cancelPerms" type="button" class="btn btn--soft">Cancelar</button>
-        <button id="savePerms" type="button" class="btn btn--primary">Guardar cambios</button>
-      </div>
-    </section>
-  </div>
+      <footer id="roleFormActions" class="role-editor__footer" hidden>
+        <button id="cancelRole" type="button" class="btn btn--soft">Cancelar</button>
+        <button id="saveRole" type="submit" class="btn btn--primary" disabled>Guardar cambios</button>
+      </footer>
+    </form>
+  </section>
 </div>
 {{template "layout-end" .}}{{end}}
