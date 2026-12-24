@@ -175,13 +175,14 @@ func SameOrigin() gin.HandlerFunc {
 // LoadUser lee la sesión y, si hay, carga al usuario (activo, con rol y
 // organización activos) en el contexto. Si ya no es válido, o la versión de
 // sesiones de la cookie ya no es la de la base (logout, cambio de contraseña,
-// desactivación: KAN-143), borra la sesión.
+// desactivación: KAN-143), borra la sesión. También si le falta la verificación en
+// dos pasos (p. ej. lo acaban de hacer administrador): la configura al entrar.
 func LoadUser() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if id, version := auth.Session(c.Request); id != "" {
 			u, err := models.GetSessionUser(id)
 			switch {
-			case err == nil && u.SessionVersion == version:
+			case err == nil && u.SessionVersion == version && !u.MissingTwoFactor():
 				u.IP = c.ClientIP()
 				c.Set(ctxUser, u)
 				if err := auth.Touch(c.Writer, c.Request); err != nil {

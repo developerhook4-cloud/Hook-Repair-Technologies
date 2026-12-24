@@ -340,6 +340,7 @@
          <span class="label-small field__hint org-modal__hint">${ui.PASSWORD_HINT}</span>
          ${input('Confirmar contraseña', 'confirmPassword', '', 'password', own ? ownAttrs : '')}
          ${editing ? `<div class="form-field">${ui.ddLabel('Estado', 'ddUserStatus', { className: 'label-normal form-field__label' })}<div id="ddUserStatus"></div></div>` : ''}
+         ${editing && user.twoFactor && !own ? ui.twoFactorResetBtn() : ''}
          <div class="org-modal__buttons">
            <button type="button" data-close class="btn btn--light btn--lg">Cancelar</button>
            <button type="submit" data-save class="btn btn--success btn--lg">${editing ? 'Guardar cambios' : 'Crear empleado'}</button>
@@ -374,6 +375,14 @@
     };
     const v = ui.validator(form, rules, (ok) => (save.disabled = !ok));
     v.validate();
+    ui.bindTwoFactorReset(form, {
+      user,
+      userPath: `${endpoint}/${org.id}/users/${user?.id}`,
+      onDone: () => {
+        m.close();
+        if (selected?.id === org.id) userState.refresh();
+      },
+    });
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       if (!v.validate(true)) return;

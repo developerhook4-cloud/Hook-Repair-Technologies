@@ -1,6 +1,7 @@
 (function () {
   'use strict';
-  const { ui } = window.Hook;
+  const Hook = window.Hook;
+  const { ui } = Hook;
   const esc = ui.esc;
 
   // ── Modales ─────────────────────────────────────────────────────────
@@ -149,6 +150,28 @@
       }
     });
     return m;
+  };
+
+  /** Botón para quitar la verificación en dos pasos a quien perdió su teléfono. */
+  ui.twoFactorResetBtn = () =>
+    '<button type="button" data-reset-2fa class="btn btn--soft">Restablecer verificación en dos pasos</button>';
+
+  /** Conecta ese botón (si está en `scope`) con DELETE {userPath}/2fa. */
+  ui.bindTwoFactorReset = function (scope, { user, userPath, onDone }) {
+    scope.querySelector('[data-reset-2fa]')?.addEventListener('click', () =>
+      ui.confirmDelete({
+        title: 'Restablecer verificación en dos pasos',
+        message: '¿Quieres quitar la verificación en dos pasos de',
+        name: user.name,
+        detail: 'Se cerrarán sus sesiones. Hazlo solo si confirmaste que te lo pide esa persona.',
+        confirmText: 'Sí, restablecer',
+        onConfirm: async () => {
+          await Hook.del(`${userPath}/2fa`);
+          ui.toast('Verificación en dos pasos restablecida');
+          onDone();
+        },
+      })
+    );
   };
 
   /** Pone un botón en "cargando" mientras corre fn (evita dobles envíos). */

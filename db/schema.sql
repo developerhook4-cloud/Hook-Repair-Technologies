@@ -59,6 +59,10 @@ CREATE TABLE IF NOT EXISTS users (
   -- Versión de las sesiones: cada cookie lleva la que tenía al iniciar sesión y
   -- se invalida si cambia (logout, cambio de contraseña, desactivar, eliminar).
   session_version INT          NOT NULL DEFAULT 0,
+  -- Verificación en dos pasos: secreto cifrado con TOTP_ENC_KEY (NULL = apagada) y
+  -- último periodo usado, para que un código no sirva dos veces.
+  totp_secret     VARCHAR(255) NULL,
+  totp_last_step  BIGINT       NOT NULL DEFAULT 0,
   created_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   deleted_at      DATETIME     NULL,
   email_live      VARCHAR(255) GENERATED ALWAYS AS (IF(deleted_at IS NULL, email, NULL)) STORED,
@@ -66,6 +70,15 @@ CREATE TABLE IF NOT EXISTS users (
   KEY idx_users_org (organization_id),
   CONSTRAINT fk_users_org  FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
   CONSTRAINT fk_users_role FOREIGN KEY (role_id) REFERENCES roles(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Códigos de respaldo de la verificación en dos pasos: solo su SHA-256.
+CREATE TABLE IF NOT EXISTS user_backup_codes (
+  user_id   BIGINT   NOT NULL,
+  code_hash CHAR(64) NOT NULL,
+  used_at   DATETIME NULL,
+  PRIMARY KEY (user_id, code_hash),
+  CONSTRAINT fk_user_backup_codes_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ── Catálogos ───────────────────────────────────────────────────────

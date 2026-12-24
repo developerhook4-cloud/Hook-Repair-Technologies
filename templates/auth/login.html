@@ -7,6 +7,7 @@
   <link rel="icon" type="image/x-icon" href="{{asset "/static/img/favicon.ico"}}">
   <link rel="preload" href="/static/fonts/Mulish-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="{{asset "/static/css/base.css"}}">
+  <link rel="stylesheet" href="{{asset "/static/css/partials/two-factor.css"}}">
   <link rel="stylesheet" href="{{asset "/static/css/auth/login.css"}}">
 </head>
 <body class="login-body">
@@ -49,11 +50,37 @@
       <div class="login-error" id="loginError" role="alert"></div>
       <button type="submit" id="loginSubmit" class="login-btn">INICIAR SESIÓN</button>
     </form>
+
+    {{/* Segundo paso (login-two-factor.js): el código o, la primera vez, configurar la app. */}}
+    <form id="codeForm" method="post" novalidate hidden>
+      <div id="twoFactorSetup" class="login-setup"></div>
+      <div class="login-field">
+        <label for="code" id="codeLabel">Código de 6 dígitos</label>
+        <div class="login-field__input">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>
+          <input type="text" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="40" spellcheck="false" aria-describedby="codeError" required>
+        </div>
+      </div>
+      <div class="login-error" id="codeError" role="alert"></div>
+      <button type="submit" id="codeSubmit" class="login-btn">CONTINUAR</button>
+      <div class="login-links">
+        <button type="button" id="useBackupCode" class="login-link">Usar un código de respaldo</button>
+        <button type="button" id="codeBack" class="login-link">Volver</button>
+      </div>
+    </form>
+
+    <div id="backupCodes" hidden>
+      <div id="backupCodesList"></div>
+      <label class="two-factor__check"><input type="checkbox" id="codesSaved"> Ya guardé mis códigos de respaldo</label>
+      <button type="button" id="codesContinue" class="login-btn" disabled>ENTRAR</button>
+    </div>
   </div>
   <p class="login-foot">© 2026 Hook Technologies</p>
 </main>
 
 <script src="{{asset "/static/js/core/api.js"}}"></script>
+<script src="{{asset "/static/js/core/two-factor.js"}}"></script>
+<script src="{{asset "/static/js/auth/login-two-factor.js"}}"></script>
 <script src="{{asset "/static/js/auth/login.js"}}"></script>
 </body>
 </html>

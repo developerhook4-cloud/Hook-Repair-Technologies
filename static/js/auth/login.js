@@ -1,4 +1,5 @@
-/* Login — POST /api/auth/login y, si todo sale bien, al dashboard.
+/* Login — POST /api/auth/login y, si todo sale bien, al dashboard o al
+   segundo paso (login-two-factor.js).
    El botón siempre está activo (así funciona aunque el navegador
    autocomplete el correo y la contraseña); se valida al enviar. */
 (function () {
@@ -27,7 +28,8 @@
     showError('');
     submit.disabled = true;
     try {
-      await Hook.post('/api/auth/login', { email: mail, password: password.value });
+      const { twoFactor } = await Hook.post('/api/auth/login', { email: mail, password: password.value });
+      if (twoFactor) return await Hook.loginTwoFactor(twoFactor);
       window.location.href = '/dashboard';
     } catch (err) {
       showError(err.message || 'Correo o contraseña incorrectos.');

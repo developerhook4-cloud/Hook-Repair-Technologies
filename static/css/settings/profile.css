@@ -21,6 +21,11 @@
 .password-panel.is-open { max-height: 500px; opacity: 1; margin-top: 16px; }
 .password-panel__old { padding-bottom: 24px; }
 
+/* Verificación en dos pasos */
+.two-factor-section__title { margin-bottom: 8px; }
+.two-factor-section__status { color: var(--muted); }
+.two-factor-section__actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+
 /* Botón "Guardar cambios" centrado abajo (también en Información de la organización) */
 .form-actions { display: flex; justify-content: center; margin-top: auto; padding: 32px 0; }
 .form-actions__btn { width: 192px; padding-left: 16px; padding-right: 16px; }
