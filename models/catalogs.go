@@ -291,21 +291,29 @@ var catalogTables = map[string]string{
 }
 
 // SetCatalogStatus activa o desactiva un registro de una de las tablas de arriba.
-func SetCatalogStatus(kind, orgID, id string, active bool) error {
+func SetCatalogStatus(actor *SessionUser, kind, orgID, id string, active bool) error {
 	table, ok := catalogTables[kind]
 	if !ok {
 		return errors.New("catálogo desconocido: " + kind)
 	}
-	if kind == "models" && active {
-		return reactivateModel(orgID, id)
-	}
-	return updateCatalogRow(db.DB, `UPDATE `+table+` SET active=? WHERE organization_id=? AND id=? AND deleted_at IS NULL`, active, orgID, id)
+	return withTx(func(tx *sql.Tx) error {
+		var err error
+		if kind == "models" && active {
+			err = reactivateModel(tx, orgID, id)
+		} else {
+			err = updateCatalogRow(tx, `UPDATE `+table+` SET active=? WHERE organization_id=? AND id=? AND deleted_at IS NULL`, active, orgID, id)
+		}
+		if err != nil {
+			return err
+		}
+		return auditCatalog(tx, actor, statusAction(active), kind, orgID, id)
+	})
 }
 
 // reactivateModel — un modelo solo vuelve a estar activo si su marca lo está.
 // La condición va en el mismo UPDATE para no competir con una baja de la marca.
-func reactivateModel(orgID, id string) error {
-	res, err := db.DB.Exec(`
+func reactivateModel(tx *sql.Tx, orgID, id string) error {
+	res, err := tx.Exec(`
 		UPDATE device_models m
 		JOIN brands b ON b.id = m.brand_id AND b.organization_id = m.organization_id
 		SET m.active = 1
@@ -320,7 +328,7 @@ func reactivateModel(orgID, id string) error {
 		return nil
 	}
 	var brandActive bool
-	err = db.DB.QueryRow(`
+	err = tx.QueryRow(`
 		SELECT b.active AND b.deleted_at IS NULL
 		FROM device_models m
 		JOIN brands b ON b.id = m.brand_id

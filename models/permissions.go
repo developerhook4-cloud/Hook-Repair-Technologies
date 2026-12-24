@@ -58,6 +58,9 @@ const (
 	ViewReports   = "Reports.View"
 	UpdateReports = "Reports.Update"
 	DeleteReports = "Reports.Delete"
+
+	// ViewAudit — la bitácora solo se consulta: no tiene Update ni Delete.
+	ViewAudit = "Audit.View"
 )
 
 // AllPermissions en el mismo orden en que se declaran (el frontend saca los
@@ -76,6 +79,7 @@ var AllPermissions = []string{
 	ViewServices, UpdateServices, DeleteServices,
 	ViewRepairStatus, UpdateRepairStatus, DeleteRepairStatus,
 	ViewReports, UpdateReports, DeleteReports,
+	ViewAudit,
 }
 
 // CanonicalPermission devuelve el permiso con su escritura oficial, o "" si no existe.
@@ -120,6 +124,7 @@ var DefaultRoles = []defaultRole{
 		ViewServices, UpdateServices, DeleteServices,
 		ViewRepairStatus, UpdateRepairStatus, DeleteRepairStatus,
 		ViewReports, UpdateReports, DeleteReports,
+		ViewAudit,
 	}},
 	{"Gerente", []string{
 		ViewUsers,

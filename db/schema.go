@@ -63,6 +63,10 @@ func migrate() {
 			mustExec("ALTER TABLE " + t.table + " ADD COLUMN neighborhood " + t.typ + " AFTER address")
 		}
 	}
+	// Quién registró cada movimiento; los anteriores se quedan sin usuario.
+	if !columnExists("inventory_movements", "created_by") {
+		mustExec("ALTER TABLE inventory_movements ADD COLUMN created_by BIGINT NULL AFTER reason")
+	}
 	// UNIQUE que ignora lo eliminado (permite volver a usar el nombre / email / IMEI).
 	live := []struct{ table, col, src, typ, index, cols string }{
 		{"users", "email_live", "email", "VARCHAR(255)", "uq_users_email", "email_live"},

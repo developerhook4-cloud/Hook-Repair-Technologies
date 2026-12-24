@@ -74,7 +74,7 @@ func catalogStatus(kind, what, message string) gin.HandlerFunc {
 		if !ok {
 			return
 		}
-		if err := models.SetCatalogStatus(kind, orgOf(c), id, active); err != nil {
+		if err := models.SetCatalogStatus(currentUser(c), kind, orgOf(c), id, active); err != nil {
 			respondError(c, err, what)
 			return
 		}

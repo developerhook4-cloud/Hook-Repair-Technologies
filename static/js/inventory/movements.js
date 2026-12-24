@@ -38,6 +38,7 @@
         { label: 'Cantidad anterior', value: (m) => m.previousStock },
         { label: 'Nueva cantidad', value: (m) => m.currentStock },
         { label: 'Motivo', value: (m) => m.reason },
+        { label: 'Registró', value: (m) => m.createdBy },
       ],
     },
     columns: [
@@ -47,6 +48,7 @@
       { key: 'previousStock', label: 'Cantidad anterior', width: 160, sort: 'previousStock' },
       { key: 'currentStock', label: 'Nueva cantidad', width: 150, sort: 'currentStock' },
       { key: 'createdAtUtc', label: 'Fecha', width: 190, sort: 'date', render: (m) => esc(ui.dateTime(m.createdAtUtc)), text: (m) => ui.dateTime(m.createdAtUtc) },
+      { key: 'createdBy', label: 'Registró', width: 180, sort: 'createdBy', title: (m) => m.createdBy },
     ],
     actions: () => ui.actionBtn('details', 'eye', 'Ver detalles'),
     onAction: (_, m) => dialogs.openDetails(m),

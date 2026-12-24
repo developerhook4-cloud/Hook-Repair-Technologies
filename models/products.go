@@ -485,9 +485,35 @@ func makeUPC(id string, serialized bool) string {
 	return "4" + flag + strings.Repeat("0", max(0, 10-len(id))) + id
 }
 
+// productAuditFields lee los datos del producto que van a la bitácora y deja la
+// fila bloqueada, para que el valor anterior sea el que realmente se reemplaza.
+func productAuditFields(tx *sql.Tx, orgID, id string) (map[string]any, error) {
+	var name, category, brand, supplier, condition, models string
+	var cost, general, distributor float64
+	var warning, reorder int
+	err := tx.QueryRow(`SELECT p.name, COALESCE(c.name, ''), COALESCE(b.name, ''), COALESCE(s.name, ''), COALESCE(p.item_condition, ''),
+			COALESCE((SELECT GROUP_CONCAT(m.name ORDER BY m.name SEPARATOR ', ') FROM product_models pm
+				JOIN device_models m ON m.id = pm.model_id WHERE pm.product_id = p.id), ''),
+			p.cost_price, p.general_price, p.distributor_price, p.stock_warning, p.reorder_point
+		FROM products p
+		LEFT JOIN categories c ON c.id = p.category_id
+		LEFT JOIN brands b ON b.id = p.brand_id
+		LEFT JOIN suppliers s ON s.id = p.supplier_id
+		WHERE p.organization_id = ? AND p.id = ? FOR UPDATE OF p`, orgID, id).
+		Scan(&name, &category, &brand, &supplier, &condition, &models, &cost, &general, &distributor, &warning, &reorder)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return map[string]any{
+		"name": name, "category": category, "brand": brand, "supplier": supplier, "condition": condition, "models": models,
+		"price": cost, "generalSalePrice": general, "distributorSalePrice": distributor,
+		"stockWarning": warning, "minimumReorderPoint": reorder,
+	}, err
+}
+
 // CreateProduct crea el producto, su UPC, sus modelos, sus series (si es
 // serializado) y el movimiento de "Stock inicial", todo en una transacción.
-func CreateProduct(orgID string, r ProductRequest) (*Product, error) {
+func CreateProduct(actor *SessionUser, orgID string, r ProductRequest) (*Product, error) {
 	if err := r.validateCommon(); err != nil {
 		return nil, err
 	}
@@ -549,13 +575,19 @@ func CreateProduct(orgID string, r ProductRequest) (*Product, error) {
 			}
 		}
 		if inStock > 0 {
-			if _, err := tx.Exec(`INSERT INTO inventory_movements
-				(organization_id, product_id, type, quantity, previous_stock, current_stock, reason, created_at)
-				VALUES (?,?,'Entry',?,0,?,'Stock inicial',?)`, orgID, id, inStock, inStock, time.Now().UTC()); err != nil {
+			if _, err := insertMovement(tx, stockMovement{
+				orgID: orgID, productID: id, userID: actor.ID, kind: MovementEntry,
+				quantity: inStock, previous: 0, current: inStock, reason: "Stock inicial", at: time.Now().UTC(),
+			}); err != nil {
 				return err
 			}
 		}
-		return nil
+		created, err := productAuditFields(tx, orgID, id)
+		if err != nil {
+			return err
+		}
+		created["stock"] = inStock
+		return recordAudit(tx, actor, auditEvent{orgID: orgID, action: AuditCreate, entity: auditProducts, id: id, target: strVal(r.Name), detail: created})
 	})
 	if err != nil {
 		return nil, err
@@ -565,7 +597,7 @@ func CreateProduct(orgID string, r ProductRequest) (*Product, error) {
 
 // UpdateProduct edita los campos editables. El stock, el UPC y si es
 // serializado NO cambian aquí (el stock se mueve con movimientos).
-func UpdateProduct(orgID, id string, r ProductRequest) (*Product, error) {
+func UpdateProduct(actor *SessionUser, orgID, id string, r ProductRequest) (*Product, error) {
 	if err := r.validateCommon(); err != nil {
 		return nil, err
 	}
@@ -581,7 +613,11 @@ func UpdateProduct(orgID, id string, r ProductRequest) (*Product, error) {
 		return nil, err
 	}
 	err = withTx(func(tx *sql.Tx) error {
-		_, err := tx.Exec(`UPDATE products SET
+		before, err := productAuditFields(tx, orgID, id)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(`UPDATE products SET
 				name=?, category_id=?, brand_id=?, supplier_id=?, image_url=?, item_condition=?,
 				stock_warning=?, reorder_point=?, cost_price=?, general_price=?, distributor_price=?
 			WHERE organization_id=? AND id=?`,
@@ -599,7 +635,11 @@ func UpdateProduct(orgID, id string, r ProductRequest) (*Product, error) {
 				return err
 			}
 		}
-		return nil
+		after, err := productAuditFields(tx, orgID, id)
+		if err != nil {
+			return err
+		}
+		return recordAudit(tx, actor, auditEvent{orgID: orgID, action: AuditUpdate, entity: auditProducts, id: id, target: strVal(r.Name), detail: auditDiff(before, after)})
 	})
 	if err != nil {
 		return nil, err

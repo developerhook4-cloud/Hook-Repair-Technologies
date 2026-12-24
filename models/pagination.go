@@ -123,15 +123,15 @@ func readPage[T any](opts ListOptions, src listSource, scan func(rowScanner) (*T
 	if int64(offset) >= result.Total {
 		return result, nil
 	}
-	items, err := listRows("SELECT "+src.columns+" FROM "+src.from+" WHERE "+conditions+
+	items, err := listRows(db.DB, "SELECT "+src.columns+" FROM "+src.from+" WHERE "+conditions+
 		" ORDER BY "+order+" LIMIT ? OFFSET ?", scan, append(args, size, offset)...)
 	result.Items = items
 	return result, err
 }
 
-func listRows[T any](query string, scan func(rowScanner) (*T, error), args ...any) ([]T, error) {
+func listRows[T any](q queryer, query string, scan func(rowScanner) (*T, error), args ...any) ([]T, error) {
 	items := []T{}
-	rows, err := db.DB.Query(query, args...)
+	rows, err := q.Query(query, args...)
 	if err != nil {
 		return items, err
 	}

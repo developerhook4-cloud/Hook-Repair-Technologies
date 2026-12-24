@@ -131,6 +131,19 @@ func scanOrganization(sc interface{ Scan(...any) error }) (*Organization, error)
 	return &o, nil
 }
 
+// getOrganizationRow lee la fila (sin la lista de teléfonos) dentro de una transacción.
+func getOrganizationRow(q queryer, id string) (*Organization, error) {
+	return scanOrganization(q.QueryRow(orgSelect+` WHERE o.id = ?`, id))
+}
+
+func (o *Organization) auditFields() map[string]any {
+	return map[string]any{
+		"name": o.Name, "email": o.Email, "website": o.Website, "phone1": o.Phone1, "phone2": o.Phone2,
+		"address": o.Address.Address, "neighborhood": o.Address.Neighborhood, "city": o.Address.City,
+		"state": o.Address.State, "postCode": o.Address.PostCode, "country": o.Address.Country,
+	}
+}
+
 func GetAllOrganizations(opts ListOptions) (Page[Organization], error) {
 
 	out, err := readPage(opts, listSource{
@@ -174,7 +187,7 @@ func GetOrganization(id string) (*Organization, error) {
 }
 
 // CreateOrganization crea la organización y sus roles por defecto.
-func CreateOrganization(r SaveOrganizationRequest) (*Organization, error) {
+func CreateOrganization(actor *SessionUser, r SaveOrganizationRequest) (*Organization, error) {
 	if err := r.normalize(); err != nil {
 		return nil, err
 	}
@@ -199,7 +212,14 @@ func CreateOrganization(r SaveOrganizationRequest) (*Organization, error) {
 		if err := savePhones(tx, ownerOrganization, id, id, r.phones); err != nil {
 			return err
 		}
-		return registerDefaultRoles(tx, id)
+		if err := registerDefaultRoles(tx, id); err != nil {
+			return err
+		}
+		created, err := getOrganizationRow(tx, id)
+		if err != nil {
+			return err
+		}
+		return recordAudit(tx, actor, auditEvent{orgID: id, action: AuditCreate, entity: auditOrganizations, id: id, target: created.Name, detail: created.auditFields()})
 	})
 	if err != nil {
 		return nil, err
@@ -235,12 +255,17 @@ func registerDefaultRoles(tx *sql.Tx, orgID string) error {
 var addedDefaultPermissions = []struct {
 	Marker string
 	Roles  map[string][]string
+	// Admins — para todo rol que administra usuarios y roles, se llame como se
+	// llame. Si solo lo recibiera uno, los demás ya no podrían administrarlo
+	// (nadie toca un rol con permisos que no tiene).
+	Admins []string
 }{
-	{"kan-110-permisos-lectura", map[string][]string{
+	{Marker: "kan-110-permisos-lectura", Roles: map[string][]string{
 		"Gerente": {ViewRoles},
 		"Técnico": {ViewCatalogs, ViewSuppliers},
 		"Cajero":  {ViewCatalogs, ViewSuppliers},
 	}},
+	{Marker: "permiso-bitacora", Admins: []string{ViewAudit}},
 }
 
 // backfillDefaultPermissions agrega a los roles por defecto que ya existen los
@@ -256,40 +281,20 @@ func backfillDefaultPermissions() error {
 			if done {
 				return nil
 			}
-			for name, perms := range add.Roles {
-				rows, err := tx.Query(`SELECT id, permissions FROM roles WHERE LOWER(name) = LOWER(?) AND deleted_at IS NULL`, name)
-				if err != nil {
+			roles, err := listRows(tx, `SELECT `+roleColumns+` FROM roles WHERE deleted_at IS NULL`, scanRole)
+			if err != nil {
+				return err
+			}
+			for _, role := range roles {
+				merged := mergeDefaultPermissions(role.Permissions, permissionsFor(role, add.Roles, add.Admins))
+				if len(merged) == len(role.Permissions) {
+					continue
+				}
+				if _, err := tx.Exec(`UPDATE roles SET permissions = ? WHERE id = ?`, toJSON(merged), role.ID); err != nil {
 					return err
-				}
-				type roleRow struct {
-					id    string
-					perms []string
-				}
-				found := []roleRow{}
-				for rows.Next() {
-					var id string
-					var stored sql.NullString
-					if err := rows.Scan(&id, &stored); err != nil {
-						rows.Close()
-						return err
-					}
-					found = append(found, roleRow{id, jsonList(stored)})
-				}
-				rows.Close()
-				if err := rows.Err(); err != nil {
-					return err
-				}
-				for _, r := range found {
-					merged := mergeDefaultPermissions(r.perms, perms)
-					if len(merged) == len(r.perms) {
-						continue
-					}
-					if _, err := tx.Exec(`UPDATE roles SET permissions = ? WHERE id = ?`, toJSON(merged), r.id); err != nil {
-						return err
-					}
 				}
 			}
-			_, err := tx.Exec(`INSERT INTO app_migrations (name) VALUES (?)`, add.Marker)
+			_, err = tx.Exec(`INSERT INTO app_migrations (name) VALUES (?)`, add.Marker)
 			return err
 		})
 		if err != nil {
@@ -297,6 +302,21 @@ func backfillDefaultPermissions() error {
 		}
 	}
 	return nil
+}
+
+// permissionsFor junta los permisos que le tocan a un rol por su nombre y, si
+// administra usuarios y roles, los de administrador.
+func permissionsFor(role Role, byName map[string][]string, admins []string) []string {
+	perms := []string{}
+	for name, extra := range byName {
+		if strings.EqualFold(name, role.Name) {
+			perms = append(perms, extra...)
+		}
+	}
+	if IsAdminRole(role.Permissions) {
+		perms = append(perms, admins...)
+	}
+	return perms
 }
 
 // mergeDefaultPermissions agrega a current los permisos de defaults que le falten.
@@ -349,7 +369,7 @@ func EnsureDefaultRoles() {
 }
 
 // UpdateOrganization edita los datos (no el estado).
-func UpdateOrganization(id string, r SaveOrganizationRequest) (*Organization, error) {
+func UpdateOrganization(actor *SessionUser, id string, r SaveOrganizationRequest) (*Organization, error) {
 	if _, err := GetOrganization(id); err != nil {
 		return nil, err
 	}
@@ -364,6 +384,13 @@ func UpdateOrganization(id string, r SaveOrganizationRequest) (*Organization, er
 		return nil, err
 	}
 	err = withTx(func(tx *sql.Tx) error {
+		if err := lockOrganization(tx, id); err != nil {
+			return err
+		}
+		before, err := getOrganizationRow(tx, id)
+		if err != nil {
+			return err
+		}
 		if _, err := tx.Exec(`UPDATE organizations SET
 			name=?, email=?, website=?, phone1=?, phone2=?,
 			address=?, neighborhood=?, city=?, state=?, post_code=?, country=?
@@ -372,7 +399,15 @@ func UpdateOrganization(id string, r SaveOrganizationRequest) (*Organization, er
 			r.Address.Address, r.Address.Neighborhood, r.Address.City, r.Address.State, r.Address.PostCode, r.Address.Country, id); err != nil {
 			return err
 		}
-		return savePhones(tx, ownerOrganization, id, id, r.phones)
+		if err := savePhones(tx, ownerOrganization, id, id, r.phones); err != nil {
+			return err
+		}
+		after, err := getOrganizationRow(tx, id)
+		if err != nil {
+			return err
+		}
+		return recordAudit(tx, actor, auditEvent{orgID: id, action: AuditUpdate, entity: auditOrganizations, id: id, target: after.Name,
+			detail: auditDiff(before.auditFields(), after.auditFields())})
 	})
 	if err != nil {
 		return nil, err
@@ -381,7 +416,7 @@ func UpdateOrganization(id string, r SaveOrganizationRequest) (*Organization, er
 }
 
 // SetOrganizationStatus activa o desactiva una organización.
-func SetOrganizationStatus(id string, active bool) (*Organization, error) {
+func SetOrganizationStatus(actor *SessionUser, id string, active bool) (*Organization, error) {
 	org, err := GetOrganization(id)
 	if err != nil {
 		return nil, err
@@ -389,7 +424,13 @@ func SetOrganizationStatus(id string, active bool) (*Organization, error) {
 	if org.IsPlatform && !active {
 		return nil, Forbidden("No se puede desactivar la organización de plataforma.")
 	}
-	if _, err := db.DB.Exec(`UPDATE organizations SET active=? WHERE id=?`, active, id); err != nil {
+	err = withTx(func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`UPDATE organizations SET active=? WHERE id=?`, active, id); err != nil {
+			return err
+		}
+		return recordAudit(tx, actor, auditEvent{orgID: id, action: statusAction(active), entity: auditOrganizations, id: id, target: org.Name})
+	})
+	if err != nil {
 		return nil, err
 	}
 	return GetOrganization(id)

@@ -30,6 +30,9 @@ var problemTitles = map[int]string{
 const unexpectedError = "Ocurrió un error inesperado. Intenta de nuevo."
 
 func problem(c *gin.Context, status int, detail string) {
+	if u := currentUser(c); status == http.StatusForbidden && u != nil {
+		log.Printf("Acceso denegado: usuario %s, %s %q", u.ID, c.Request.Method, c.Request.URL.Path)
+	}
 	c.Header("Content-Type", "application/problem+json")
 	c.AbortWithStatusJSON(status, gin.H{
 		"type":   fmt.Sprintf("https://httpstatuses.com/%d", status),

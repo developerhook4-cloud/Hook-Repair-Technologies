@@ -181,7 +181,7 @@
             <div>
               <h3 class="label-normal section-label section-label--spaced">Información Principal</h3>
               <div class="detail-grid detail-grid--2">
-                ${item('ID', mv.id)}${item('Producto', mv.productName)}${item('Fecha', ui.dateTime(mv.createdAtUtc))}${item('Motivo', mv.reason || 'N/A')}
+                ${item('ID', mv.id)}${item('Producto', mv.productName)}${item('Fecha', ui.dateTime(mv.createdAtUtc))}${item('Motivo', mv.reason || 'N/A')}${item('Registró', mv.createdBy || 'Sin dato')}
               </div>
             </div>
             <div>

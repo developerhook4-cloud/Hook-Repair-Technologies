@@ -61,7 +61,7 @@ func CreateProduct(c *gin.Context) {
 	if !bindJSON(c, &in) {
 		return
 	}
-	out, err := models.CreateProduct(orgOf(c), in)
+	out, err := models.CreateProduct(currentUser(c), orgOf(c), in)
 	if err != nil {
 		respondError(c, err, "product")
 		return
@@ -78,7 +78,7 @@ func UpdateProduct(c *gin.Context) {
 	if !bindJSON(c, &in) {
 		return
 	}
-	out, err := models.UpdateProduct(orgOf(c), id, in)
+	out, err := models.UpdateProduct(currentUser(c), orgOf(c), id, in)
 	if err != nil {
 		respondError(c, err, "product")
 		return
@@ -120,7 +120,7 @@ func CreateMovement(c *gin.Context) {
 	if !bindJSON(c, &in) {
 		return
 	}
-	out, err := models.CreateMovement(orgOf(c), in)
+	out, err := models.CreateMovement(currentUser(c), orgOf(c), in)
 	if err != nil {
 		respondError(c, err, "inventory movement")
 		return
@@ -154,7 +154,7 @@ func CreatePurchaseOrder(c *gin.Context) {
 	if !bindJSON(c, &in) {
 		return
 	}
-	out, err := models.CreatePurchaseOrder(orgOf(c), currentUser(c).ID, in)
+	out, err := models.CreatePurchaseOrder(currentUser(c), orgOf(c), in)
 	if err != nil {
 		respondError(c, err, "purchase order")
 		return
@@ -194,7 +194,7 @@ func CreateGoodsReceipt(c *gin.Context) {
 	if !bindJSON(c, &in) {
 		return
 	}
-	out, err := models.CreateGoodsReceipt(orgOf(c), currentUser(c).ID, in)
+	out, err := models.CreateGoodsReceipt(currentUser(c), orgOf(c), in)
 	if err != nil {
 		respondError(c, err, "goods receipt")
 		return

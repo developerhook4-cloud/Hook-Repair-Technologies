@@ -253,6 +253,9 @@ func registerSettingsPages(pages *gin.RouterGroup) {
 	st.GET("/organization/roles", h.RequirePagePermission(models.ViewRoles),
 		h.SettingsPage("settings-roles", "Roles y permisos",
 			"/static/js/settings/role-permissions.js", "/static/js/settings/roles.js"))
+	st.GET("/organization/audit", h.RequirePagePermission(models.ViewAudit),
+		h.SettingsPage("settings-audit", "Bitácora",
+			"/static/js/settings/audit-labels.js", "/static/js/settings/audit.js"))
 	st.GET("/crm/clients", h.RequirePagePermission(models.ViewCustomers),
 		h.SettingsPage("settings-clients", "Clientes",
 			"/static/js/settings/clients-form.js", "/static/js/settings/clients.js"))
@@ -339,6 +342,7 @@ func registerTenantAPI(api *gin.RouterGroup) {
 	registerCRUD(tenant, "/products", models.ViewInventory, models.UpdateInventory, models.DeleteInventory,
 		h.ListProducts, h.GetProduct, h.CreateProduct, h.UpdateProduct, h.UpdateProductStatus, h.DeleteProduct)
 	registerInventoryAPI(tenant)
+	tenant.GET("/audit", h.RequirePermission(models.ViewAudit), h.ListAudit)
 }
 
 func registerCRUD(tenant *gin.RouterGroup, prefix, view, update, del string, list, get, create, edit, status, remove gin.HandlerFunc) {

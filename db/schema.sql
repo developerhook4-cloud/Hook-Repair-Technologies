@@ -251,6 +251,7 @@ CREATE TABLE IF NOT EXISTS inventory_movements (
   previous_stock  INT          NOT NULL,
   current_stock   INT          NOT NULL,
   reason          VARCHAR(500) NULL,
+  created_by      BIGINT       NULL,
   created_at      DATETIME     NOT NULL,
   KEY idx_inventory_movements_org (organization_id, product_id, created_at),
   KEY idx_inventory_movements_list_date (organization_id, created_at),
@@ -321,6 +322,25 @@ CREATE TABLE IF NOT EXISTS postal_codes (
   ciudad            VARCHAR(150) NOT NULL DEFAULT '',
   estado            VARCHAR(100) NOT NULL DEFAULT '',
   INDEX idx_postal_codes_cp (cp)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ── Bitácora ───────────────────────────────────────────────────────
+-- Quién hizo qué y cuándo (models/audit.go). Sin llaves foráneas: el registro
+-- se conserva aunque cambie lo demás. organization_id y user_id son NULL en los
+-- intentos de entrar con un correo que no existe.
+CREATE TABLE IF NOT EXISTS audit_log (
+  id              BIGINT AUTO_INCREMENT PRIMARY KEY,
+  organization_id BIGINT       NULL,
+  user_id         BIGINT       NULL,
+  action          VARCHAR(30)  NOT NULL,
+  entity          VARCHAR(30)  NOT NULL,
+  entity_id       BIGINT       NULL,
+  target          VARCHAR(255) NOT NULL DEFAULT '',
+  ip              VARCHAR(45)  NOT NULL DEFAULT '',
+  detail          JSON         NULL,
+  created_at      DATETIME     NOT NULL,
+  KEY idx_audit_log_org (organization_id),
+  KEY idx_audit_log_user (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ── Migraciones de datos de una sola vez ───────────────────────────

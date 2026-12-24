@@ -63,6 +63,7 @@ func settingsMenu() []SidebarItem {
 			{Label: "Información", Route: "/settings/organization"},
 			{Label: "Empleados", Route: "/settings/organization/users", Permission: models.ViewUsers},
 			{Label: "Roles y permisos", Route: "/settings/organization/roles", Permission: models.ViewRoles},
+			{Label: "Bitácora", Route: "/settings/organization/audit", Permission: models.ViewAudit},
 		}},
 		{Label: "Terceros", Icon: "users", Subs: []SidebarSub{
 			{Label: "Clientes", Route: "/settings/crm/clients", Permission: models.ViewCustomers},
@@ -165,6 +166,7 @@ var pageStyles = map[string]string{
 	"settings-clients":          "/static/css/settings/tables.css",
 	"settings-suppliers":        "/static/css/settings/tables.css",
 	"settings-users":            "/static/css/settings/tables.css",
+	"settings-audit":            "/static/css/settings/tables.css",
 	"coming-soon":               "/static/css/pages/coming-soon.css",
 	"coming-soon-settings":      "/static/css/pages/coming-soon.css",
 	"coming-soon-inventory":     "/static/css/pages/coming-soon.css",
@@ -181,6 +183,7 @@ var pageDescriptions = map[string]string{
 	"settings-organization":     "Datos de contacto y ubicación del taller.",
 	"settings-users":            "Las personas que entran al sistema y su rol.",
 	"settings-roles":            "Qué puede ver y hacer cada rol.",
+	"settings-audit":            "Quién entró, qué cambió y cuándo.",
 	"settings-clients":          "Clientes públicos y distribuidores, con sus datos de facturación.",
 	"settings-suppliers":        "A quién le compras refacciones y equipos.",
 	"settings-categories":       "Cómo se agrupan los productos y las reparaciones.",

@@ -107,8 +107,10 @@ func lockPurchaseOrder(tx *sql.Tx, orgID, id string) (purchaseOrderState, error)
 	return order, err
 }
 
+func orderTarget(number int) string { return fmt.Sprintf("Orden de compra #%d", number) }
+
 // UpdatePurchaseOrderStatus cambia el estado de la orden y/o el del pago.
-func UpdatePurchaseOrderStatus(orgID, id string, r PurchaseOrderStatusRequest) (*PurchaseOrder, error) {
+func UpdatePurchaseOrderStatus(actor *SessionUser, orgID, id string, r PurchaseOrderStatusRequest) (*PurchaseOrder, error) {
 	err := withTx(func(tx *sql.Tx) error {
 		order, err := lockPurchaseOrder(tx, orgID, id)
 		if err != nil {
@@ -143,7 +145,11 @@ func UpdatePurchaseOrderStatus(orgID, id string, r PurchaseOrderStatusRequest) (
 		}
 		_, err = tx.Exec(`UPDATE purchase_orders SET status = ?, payment_status = ? WHERE organization_id = ? AND id = ?`,
 			status, payment, orgID, order.number)
-		return err
+		if err != nil {
+			return err
+		}
+		return recordAudit(tx, actor, auditEvent{orgID: orgID, action: AuditUpdate, entity: auditPurchaseOrders, id: id, target: orderTarget(order.number),
+			detail: auditDiff(map[string]any{"status": order.status, "paymentStatus": order.payment}, map[string]any{"status": status, "paymentStatus": payment})})
 	})
 	if err != nil {
 		return nil, err
@@ -273,7 +279,7 @@ func GetPurchaseOrder(orgID, id string) (*PurchaseOrder, error) {
 
 // CreatePurchaseOrder — crea la orden (por defecto Pendiente y Sin pagar); no mueve stock.
 // El costo unitario de cada renglón es el costo actual del producto.
-func CreatePurchaseOrder(orgID, userID string, r PurchaseOrderRequest) (*PurchaseOrder, error) {
+func CreatePurchaseOrder(actor *SessionUser, orgID string, r PurchaseOrderRequest) (*PurchaseOrder, error) {
 	if err := r.validate(); err != nil {
 		return nil, err
 	}
@@ -281,9 +287,10 @@ func CreatePurchaseOrder(orgID, userID string, r PurchaseOrderRequest) (*Purchas
 	err := withTx(func(tx *sql.Tx) error {
 		// Las bajas adquieren un bloqueo exclusivo antes de buscar órdenes abiertas.
 		var supplierActive bool
-		err := tx.QueryRow(`SELECT active FROM suppliers
+		var supplier string
+		err := tx.QueryRow(`SELECT active, name FROM suppliers
 			WHERE organization_id = ? AND id = ? AND deleted_at IS NULL FOR SHARE`, orgID, r.SupplierID).
-			Scan(&supplierActive)
+			Scan(&supplierActive, &supplier)
 		if errors.Is(err, sql.ErrNoRows) || (err == nil && !supplierActive) {
 			return Invalid("El proveedor no existe o está inactivo.")
 		}
@@ -313,10 +320,11 @@ func CreatePurchaseOrder(orgID, userID string, r PurchaseOrderRequest) (*Purchas
 			lines = append(lines, line{p.ProductID, p.Quantity, cost})
 			total += float64(p.Quantity) * cost
 		}
+		total = math.Round(total*100) / 100
 		id, err = insert(tx, `INSERT INTO purchase_orders
 			(organization_id, supplier_id, created_by, created_at, status, payment_status, total)
 			VALUES (?,?,?,?,?,?,?)`,
-			orgID, r.SupplierID, userID, time.Now().UTC(), r.Status, r.PaymentStatus, math.Round(total*100)/100)
+			orgID, r.SupplierID, actor.ID, time.Now().UTC(), r.Status, r.PaymentStatus, total)
 		if err != nil {
 			return err
 		}
@@ -326,7 +334,8 @@ func CreatePurchaseOrder(orgID, userID string, r PurchaseOrderRequest) (*Purchas
 				return err
 			}
 		}
-		return nil
+		return recordAudit(tx, actor, auditEvent{orgID: orgID, action: AuditCreate, entity: auditPurchaseOrders, id: id, target: "Orden de compra #" + id,
+			detail: map[string]any{"supplier": supplier, "products": len(lines), "total": total, "status": r.Status, "paymentStatus": r.PaymentStatus}})
 	})
 	if err != nil {
 		return nil, err
@@ -485,7 +494,7 @@ var receivableStatuses = map[string]bool{POPending: true, POWaiting: true, POInP
 
 // CreateGoodsReceipt bloquea la orden, registra las cantidades recibidas y
 // actualiza el stock y el estado de la orden en la misma transacción.
-func CreateGoodsReceipt(orgID, userID string, r GoodsReceiptRequest) (*GoodsReceipt, error) {
+func CreateGoodsReceipt(actor *SessionUser, orgID string, r GoodsReceiptRequest) (*GoodsReceipt, error) {
 	if err := r.validate(); err != nil {
 		return nil, err
 	}
@@ -507,7 +516,7 @@ func CreateGoodsReceipt(orgID, userID string, r GoodsReceiptRequest) (*GoodsRece
 		if err != nil {
 			return err
 		}
-		id, err = recordReceipt(tx, orgID, userID, order.number, r.Notes, plan)
+		id, err = recordReceipt(tx, actor, orgID, order.number, r.Notes, plan)
 		return err
 	})
 	if err != nil {
@@ -593,14 +602,14 @@ func planReceipt(lines []receiptOrderLine, requests []GoodsReceiptLineRequest) (
 	return plan, nil
 }
 
-func recordReceipt(tx *sql.Tx, orgID, userID string, orderNumber int, notes *string, plan []receiptLine) (string, error) {
+func recordReceipt(tx *sql.Tx, actor *SessionUser, orgID string, orderNumber int, notes *string, plan []receiptLine) (string, error) {
 	now := time.Now().UTC()
 	id, err := insert(tx, `INSERT INTO goods_receipts (organization_id, purchase_order_id, received_by, notes, created_at)
-		VALUES (?,?,?,?,?)`, orgID, orderNumber, userID, trimOrNil(notes), now)
+		VALUES (?,?,?,?,?)`, orgID, orderNumber, actor.ID, trimOrNil(notes), now)
 	if err != nil {
 		return "", err
 	}
-	fully, receivedAny := true, false
+	fully, units := true, 0
 	reason := fmt.Sprintf("Recepción de orden de compra #%d", orderNumber)
 	for _, line := range plan {
 		pending := line.qty - line.received
@@ -613,23 +622,26 @@ func recordReceipt(tx *sql.Tx, orgID, userID string, orderNumber int, notes *str
 		if line.quantity == 0 {
 			continue
 		}
-		if err := applyReceiptLine(tx, orgID, id, line, reason, now); err != nil {
+		if err := applyReceiptLine(tx, actor, orgID, id, line, reason, now); err != nil {
 			return "", err
 		}
-		receivedAny = true
+		units += line.quantity
 	}
-	if !receivedAny {
+	if units == 0 {
 		return "", Invalid("La recepción debe recibir al menos una unidad.")
 	}
 	status := POReceivedPartially
 	if fully {
 		status = POReceived
 	}
-	_, err = tx.Exec(`UPDATE purchase_orders SET status = ? WHERE id = ?`, status, orderNumber)
-	return id, err
+	if _, err := tx.Exec(`UPDATE purchase_orders SET status = ? WHERE id = ?`, status, orderNumber); err != nil {
+		return "", err
+	}
+	return id, recordAudit(tx, actor, auditEvent{orgID: orgID, action: AuditCreate, entity: auditReceipts, id: id, target: "Recepción #" + id,
+		detail: map[string]any{"order": orderTarget(orderNumber), "quantity": units, "status": status}})
 }
 
-func applyReceiptLine(tx *sql.Tx, orgID, receiptID string, line receiptLine, reason string, now time.Time) error {
+func applyReceiptLine(tx *sql.Tx, actor *SessionUser, orgID, receiptID string, line receiptLine, reason string, now time.Time) error {
 	if line.serialized {
 		serials, err := serialsForQuantity(line.serials, line.quantity, line.productName)
 		if err != nil {
@@ -650,9 +662,9 @@ func applyReceiptLine(tx *sql.Tx, orgID, receiptID string, line receiptLine, rea
 	if _, err := tx.Exec(`UPDATE products SET in_stock = ? WHERE id = ?`, next, line.productID); err != nil {
 		return err
 	}
-	_, err := tx.Exec(`INSERT INTO inventory_movements
-		(organization_id, product_id, type, quantity, previous_stock, current_stock, reason, created_at)
-		VALUES (?,?,'Entry',?,?,?,?,?)`,
-		orgID, line.productID, line.quantity, line.stock, next, reason, now)
+	_, err := insertMovement(tx, stockMovement{
+		orgID: orgID, productID: line.productID, userID: actor.ID, kind: MovementEntry,
+		quantity: line.quantity, previous: line.stock, current: next, reason: reason, at: now,
+	})
 	return err
 }

@@ -133,7 +133,11 @@ func CreateRole(actor *SessionUser, orgID string, r SaveRoleRequest) (*Role, err
 		var err error
 		id, err = insert(tx, `INSERT INTO roles (organization_id, name, permissions, active) VALUES (?,?,?,1)`,
 			orgID, r.Name, toJSON(r.Permissions))
-		return err
+		if err != nil {
+			return err
+		}
+		return recordAudit(tx, actor, auditEvent{orgID: orgID, action: AuditCreate, entity: auditRoles, id: id, target: r.Name,
+			detail: map[string]any{"permissions": r.Permissions}})
 	})
 	if err != nil {
 		return nil, err
@@ -148,7 +152,19 @@ func UpdateRole(actor *SessionUser, orgID, roleID string, r SaveRoleRequest) (*R
 		if err := lockOrganization(tx, orgID); err != nil {
 			return err
 		}
-		return updateRoleLocked(tx, actor, orgID, roleID, r)
+		before, err := getRole(tx, orgID, roleID)
+		if err != nil {
+			return err
+		}
+		if err := updateRoleLocked(tx, actor, orgID, before, r); err != nil {
+			return err
+		}
+		after, err := getRole(tx, orgID, roleID)
+		if err != nil {
+			return err
+		}
+		return recordAudit(tx, actor, auditEvent{orgID: orgID, action: AuditUpdate, entity: auditRoles, id: roleID, target: after.Name,
+			detail: auditDiff(before.auditFields(), after.auditFields())})
 	})
 	if err != nil {
 		return nil, err
@@ -157,11 +173,8 @@ func UpdateRole(actor *SessionUser, orgID, roleID string, r SaveRoleRequest) (*R
 }
 
 // updateRoleLocked comprueba y guarda el rol, ya con lockOrganization tomado.
-func updateRoleLocked(tx *sql.Tx, actor *SessionUser, orgID, roleID string, r SaveRoleRequest) error {
-	current, err := getRole(tx, orgID, roleID)
-	if err != nil {
-		return err
-	}
+func updateRoleLocked(tx *sql.Tx, actor *SessionUser, orgID string, current *Role, r SaveRoleRequest) error {
+	roleID := current.ID
 	if err := ensureCanModifyRole(tx, actor, orgID, current); err != nil {
 		return err
 	}
@@ -193,7 +206,7 @@ func updateRoleLocked(tx *sql.Tx, actor *SessionUser, orgID, roleID string, r Sa
 			return err
 		}
 	}
-	_, err = tx.Exec(`UPDATE roles SET name=?, permissions=? WHERE organization_id=? AND id=?`,
+	_, err := tx.Exec(`UPDATE roles SET name=?, permissions=? WHERE organization_id=? AND id=?`,
 		r.Name, toJSON(r.Permissions), orgID, roleID)
 	return err
 }
@@ -201,7 +214,8 @@ func updateRoleLocked(tx *sql.Tx, actor *SessionUser, orgID, roleID string, r Sa
 // SetRoleStatus activa o desactiva un rol.
 func SetRoleStatus(actor *SessionUser, orgID, roleID string, active bool) error {
 	return withTx(func(tx *sql.Tx) error {
-		if err := lockModifiableRole(tx, actor, orgID, roleID); err != nil {
+		role, err := lockModifiableRole(tx, actor, orgID, roleID)
+		if err != nil {
 			return err
 		}
 		// Desactivar un rol con usuarios asignados impediría reactivarlos después:
@@ -215,22 +229,28 @@ func SetRoleStatus(actor *SessionUser, orgID, roleID string, active bool) error 
 				return Conflict("No puedes desactivar un rol con usuarios asignados; reasígnalos primero.")
 			}
 		}
-		_, err := tx.Exec(`UPDATE roles SET active=? WHERE organization_id=? AND id=?`, active, orgID, roleID)
-		return err
+		if _, err := tx.Exec(`UPDATE roles SET active=? WHERE organization_id=? AND id=?`, active, orgID, roleID); err != nil {
+			return err
+		}
+		return recordAudit(tx, actor, auditEvent{orgID: orgID, action: statusAction(active), entity: auditRoles, id: roleID, target: role.Name})
 	})
 }
 
 // lockModifiableRole toma el candado de la organización y comprueba que el actor
-// pueda modificar el rol tal como está en ese momento.
-func lockModifiableRole(tx *sql.Tx, actor *SessionUser, orgID, roleID string) error {
+// pueda modificar el rol tal como está en ese momento, que devuelve.
+func lockModifiableRole(tx *sql.Tx, actor *SessionUser, orgID, roleID string) (*Role, error) {
 	if err := lockOrganization(tx, orgID); err != nil {
-		return err
+		return nil, err
 	}
 	role, err := getRole(tx, orgID, roleID)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return ensureCanModifyRole(tx, actor, orgID, role)
+	return role, ensureCanModifyRole(tx, actor, orgID, role)
+}
+
+func (r *Role) auditFields() map[string]any {
+	return map[string]any{"name": r.Name, "permissions": r.Permissions}
 }
 
 // FindRoleByName busca un rol de la organización por nombre (sin distinguir mayúsculas).
