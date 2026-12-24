@@ -28,6 +28,12 @@ const (
 	AuditActivate      = "activate"
 	AuditDeactivate    = "deactivate"
 	AuditDelete        = "delete"
+
+	AuditTwoFactorOn     = "2fa_on"
+	AuditTwoFactorOff    = "2fa_off"
+	AuditTwoFactorReset  = "2fa_reset"
+	AuditTwoFactorCodes  = "2fa_codes"  // códigos de respaldo nuevos
+	AuditTwoFactorFailed = "2fa_failed" // contraseña correcta, código no
 )
 
 // Tipos de registro propios de la bitácora. Los catálogos usan los nombres de
@@ -118,8 +124,14 @@ func auditCatalog(tx *sql.Tx, actor *SessionUser, action, kind, orgID, id string
 	return recordAudit(tx, actor, auditEvent{orgID: orgID, action: action, entity: kind, id: id, target: name})
 }
 
-// RecordLogin deja constancia de una entrada correcta.
-func RecordLogin(u *SessionUser) error { return recordOwnAudit(db.DB, u, AuditLogin, nil) }
+// RecordLogin deja constancia de una entrada correcta y de si usó un código de respaldo.
+func RecordLogin(u *SessionUser, backupCode bool) error {
+	var detail map[string]any
+	if backupCode {
+		detail = map[string]any{"backupCode": true}
+	}
+	return recordOwnAudit(db.DB, u, AuditLogin, detail)
+}
 
 // RecordLoginFailure deja constancia de un intento fallido. Si el correo no es de
 // ninguna cuenta no se guarda lo que se escribió (a veces es una contraseña): la

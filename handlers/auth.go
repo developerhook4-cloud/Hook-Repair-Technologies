@@ -41,6 +41,7 @@ const (
 	loginMaxFailsEmail       = 5
 	loginMaxFailsEmailGlobal = 50
 	loginMaxFailsIP          = 20
+	codeMaxFailsUser         = 10
 	loginWindow              = 15 * time.Minute
 	// loginMaxKeys — tope de claves por mapa; lleno (tras barrer lo vencido) ya
 	// no se siguen claves nuevas, así un barrido de correos inventados no agota
@@ -116,6 +117,12 @@ func loginBlocked(ip, email string) bool {
 
 // blockedLocked es loginBlocked con el candado ya tomado.
 func blockedLocked(ip, email string, now time.Time) bool {
+	return overLimit(ip, email, loginMaxFailsEmailGlobal, now)
+}
+
+// overLimit — ¿la IP, el par cuenta+IP o la cuenta llegaron a su tope? maxAccount
+// es el tope de la cuenta sumando todas las IP. Pide el candado tomado.
+func overLimit(ip, email string, maxAccount int, now time.Time) bool {
 	sweepLogin(now)
 	if recentFails(loginLimiter.byIP, ip, now) >= loginMaxFailsIP {
 		return true
@@ -124,17 +131,28 @@ func blockedLocked(ip, email string, now time.Time) bool {
 		return false
 	}
 	return recentFails(loginLimiter.byEmailIP, emailIPKey(email, ip), now) >= loginMaxFailsEmail ||
-		recentFails(loginLimiter.byEmail, email, now) >= loginMaxFailsEmailGlobal
+		recentFails(loginLimiter.byEmail, email, now) >= maxAccount
 }
 
 // reserveLogin anota por adelantado un fallo para la IP, el par email+IP y el
 // email (si hay). Devuelve false, sin anotar nada, si alguno ya llegó a su tope.
 // La función que devuelve retira ese fallo: se llama si la contraseña no falló.
 func reserveLogin(ip, email string) (release func(), ok bool) {
+	return reserve(ip, email, loginMaxFailsEmailGlobal)
+}
+
+// reserveCode es reserveLogin para los códigos de verificación en dos pasos. Lleva
+// su propia cuenta (acertar la contraseña no la limpia) y un tope global menor:
+// quien prueba códigos ya tiene la contraseña y solo hay un millón.
+func reserveCode(ip, userID string) (release func(), ok bool) {
+	return reserve(ip, "2fa|"+userID, codeMaxFailsUser)
+}
+
+func reserve(ip, email string, maxAccount int) (release func(), ok bool) {
 	now := time.Now()
 	loginLimiter.Lock()
 	defer loginLimiter.Unlock()
-	if blockedLocked(ip, email, now) {
+	if overLimit(ip, email, maxAccount, now) {
 		return nil, false
 	}
 	addFail(loginLimiter.byIP, ip, now)
@@ -181,7 +199,8 @@ func sessionResponse(u *models.SessionUser) gin.H {
 	return gin.H{"user": u}
 }
 
-// Login — POST /api/auth/login {email, password}.
+// Login — POST /api/auth/login {email, password}. Responde {user} con la sesión
+// abierta o, si falta el segundo paso, {twoFactor: "code" | "setup"} sin sesión.
 func Login(c *gin.Context) {
 	ip := c.ClientIP()
 	if loginBlocked(ip, "") {
@@ -217,7 +236,16 @@ func Login(c *gin.Context) {
 	}
 	loginSucceeded(email, ip)
 	u.IP = ip
-	if err := models.RecordLogin(u); err != nil {
+	if u.TwoFactor || u.TwoFactorRequired {
+		startChallenge(c, u)
+		return
+	}
+	startSession(c, u, false)
+}
+
+// startSession registra la entrada, abre la sesión y responde con el usuario.
+func startSession(c *gin.Context, u *models.SessionUser, backupCode bool) {
+	if err := models.RecordLogin(u, backupCode); err != nil {
 		respondError(c, err, "login")
 		return
 	}

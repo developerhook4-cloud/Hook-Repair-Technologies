@@ -48,6 +48,7 @@
               </div>
               ${ui.ddField({ label: 'Rol', id: 'ddRole' })}
               ${editing ? ui.ddField({ label: 'Estado', id: 'ddStatus' }) : ''}
+              ${u.twoFactor && !own ? ui.twoFactorResetBtn() : ''}
             </div>
           </div>
           <div class="modal-footer modal-footer--soft">
@@ -96,6 +97,14 @@
       }
       form.addEventListener('input', sync);
       sync();
+      ui.bindTwoFactorReset(form, {
+        user: u,
+        userPath: `${endpoint}/${u.id}`,
+        onDone: () => {
+          m.close();
+          load();
+        },
+      });
 
       save.addEventListener('click', () =>
         ui.busy(save, async () => {

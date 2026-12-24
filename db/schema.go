@@ -67,6 +67,10 @@ func migrate() {
 	if !columnExists("inventory_movements", "created_by") {
 		mustExec("ALTER TABLE inventory_movements ADD COLUMN created_by BIGINT NULL AFTER reason")
 	}
+	// Verificación en dos pasos.
+	if !columnExists("users", "totp_secret") {
+		mustExec("ALTER TABLE users ADD COLUMN totp_secret VARCHAR(255) NULL AFTER session_version, ADD COLUMN totp_last_step BIGINT NOT NULL DEFAULT 0 AFTER totp_secret")
+	}
 	// UNIQUE que ignora lo eliminado (permite volver a usar el nombre / email / IMEI).
 	live := []struct{ table, col, src, typ, index, cols string }{
 		{"users", "email_live", "email", "VARCHAR(255)", "uq_users_email", "email_live"},

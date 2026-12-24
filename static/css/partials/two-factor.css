@@ -1,0 +1,26 @@
+/* =========================================================
+   VERIFICACIÓN EN DOS PASOS — static/js/core/two-factor.js
+   Lo comparten el login y Configuración → Perfil.
+   ========================================================= */
+.two-factor__text { font-size: 14px; line-height: 20px; color: var(--muted); }
+.two-factor__qr { width: 200px; height: 200px; margin: 12px auto; image-rendering: pixelated; }
+.two-factor__secret {
+  display: block; margin-top: 8px; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: var(--radius-sm);
+  font-size: 14px; line-height: 22px; text-align: center; word-spacing: 2px; user-select: all;
+}
+.two-factor__codes {
+  display: grid; gap: 4px; margin: 14px 0; padding: 12px;
+  border: 1px solid var(--line); border-radius: var(--radius-sm);
+  font-family: ui-monospace, Consolas, monospace; font-size: 13px; line-height: 20px; text-align: center;
+}
+.two-factor__actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.two-factor__btn {
+  min-height: 44px; padding: 8px 14px;
+  border: 1px solid var(--line); border-radius: 999px;
+  font-size: 13px; font-weight: 700; color: var(--ink);
+  transition: border-color 0.2s var(--ease-out), background 0.2s var(--ease-out);
+}
+.two-factor__btn:hover { border-color: var(--accent-border); background: var(--accent-soft); }
+.two-factor__check { display: flex; align-items: center; gap: 10px; margin: 18px 0; font-size: 14px; line-height: 20px; }
+.two-factor__check input { width: 18px; height: 18px; flex-shrink: 0; accent-color: var(--accent); }

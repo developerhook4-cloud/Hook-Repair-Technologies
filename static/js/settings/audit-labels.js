@@ -13,6 +13,11 @@
     activate: 'Activó',
     deactivate: 'Desactivó',
     delete: 'Eliminó',
+    '2fa_on': 'Activó dos pasos',
+    '2fa_off': 'Desactivó dos pasos',
+    '2fa_reset': 'Restableció dos pasos',
+    '2fa_codes': 'Cambió respaldos',
+    '2fa_failed': 'Código incorrecto',
   };
   const entities = {
     users: 'Usuario',
@@ -36,7 +41,7 @@
     supplier: 'Proveedor', condition: 'Condición', models: 'Modelos', price: 'Costo', generalSalePrice: 'Precio general',
     distributorSalePrice: 'Precio distribuidor', stockWarning: 'Aviso de stock', minimumReorderPoint: 'Punto de reorden',
     stock: 'Stock', type: 'Tipo', quantity: 'Cantidad', order: 'Orden', products: 'Productos', total: 'Total',
-    status: 'Estado', paymentStatus: 'Pago',
+    status: 'Estado', paymentStatus: 'Pago', backupCode: 'Usó un código de respaldo',
   };
   const values = {
     Entry: 'Entrada', Exit: 'Salida', Adjustment: 'Ajuste', Pending: 'Pendiente', Waiting: 'En espera', InProgress: 'En proceso',

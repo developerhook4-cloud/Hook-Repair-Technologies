@@ -86,10 +86,22 @@
         ? `<button type="button" class="data-table__head is-sortable" data-sort="${esc(c.sort)}">${esc(c.label)} ${arrow}</button>`
         : `<div class="data-table__head">${esc(c.label)}</div>`;
       return `
-        <th scope="col" class="data-table__th" style="width:${widths[i]}px;min-width:${widths[i]}px"${sort}>
+        <th scope="col" class="data-table__th"${sort}>
           ${title}
           <div class="data-table__resize" data-resize="${i}"></div>
         </th>`;
+    }
+
+    // Por JS y no en el HTML: la CSP bloquea los estilos en línea.
+    function applyWidths(total) {
+      container.querySelector('table').style.minWidth = `${total}px`;
+      container.querySelectorAll('thead tr, tr[data-row]').forEach((row) => {
+        widths.forEach((w, i) => {
+          const { style } = row.cells[i];
+          style.width = style.minWidth = `${w}px`;
+          if (row.cells[i].tagName === 'TD') style.maxWidth = `${w}px`;
+        });
+      });
     }
 
     function render(rows) {
@@ -105,7 +117,7 @@
                 .map((c, i) => {
                   const content = c.render ? c.render(r) : esc(r[c.key]);
                   const title = c.title ? ` title="${esc(c.title(r))}"` : '';
-                  return `<td class="data-table__td${c.cellClass ? ' ' + c.cellClass : ''}" style="width:${widths[i]}px;min-width:${widths[i]}px;max-width:${widths[i]}px"${title}>${content}</td>`;
+                  return `<td class="data-table__td${c.cellClass ? ' ' + c.cellClass : ''}"${title}>${content}</td>`;
                 })
                 .join('');
               const actions = o.actions ? `<td class="data-table__td data-table__td--actions"><div class="data-table__actions">${o.actions(r)}</div></td>` : '';
@@ -115,10 +127,11 @@
         : `<tr><td colspan="${colspan}" class="body-normal data-table__empty">${esc(o.emptyText)}</td></tr>`;
 
       container.innerHTML = `
-        <table class="data-table__table" style="min-width:${total}px">
+        <table class="data-table__table">
           <thead class="label-normal data-table__thead"><tr>${head}</tr></thead>
           <tbody class="body-normal data-table__tbody">${body}</tbody>
         </table>`;
+      applyWidths(total);
       if (focused) {
         Array.from(container.querySelectorAll('button[data-sort]')).find((button) => button.dataset.sort === focused)?.focus({ preventScroll: true });
       }

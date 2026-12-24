@@ -5,7 +5,7 @@
 ## Correr en local
 
 ```bash
-cp .env.example .env      # llena MYSQL_PUBLIC_URL y pon COOKIE_SECURE=false
+cp .env.example .env      # llena MYSQL_URL y SEED_ADMIN_PASSWORD
 go run .
 # http://localhost:8080  →  admin@hookrepair.com / SEED_ADMIN_PASSWORD
 ```
@@ -15,7 +15,7 @@ pendientes. El esquema completo está en `db/schema.sql`.
 
 ## Pruebas
 
-Requiere **Go 1.27.4** o más nuevo (es la versión de `go.mod`; con `GOTOOLCHAIN=auto`
+Requiere **Go 1.27.5** o más nuevo (es la versión de `go.mod`; con `GOTOOLCHAIN=auto`
 Go la descarga solo).
 
 Las pruebas unitarias corren sin nada extra. Las de integración usan MySQL y se
@@ -55,8 +55,25 @@ CI hace lo mismo, publica el total en el resumen del job y falla si baja de
 `COVERAGE_MIN` (en `.github/workflows/ci.yml`). Cuando la cobertura suba, sube el
 umbral. `cover.out` está en `.gitignore`.
 
+### Seguridad en CI
+
+El job `security` corre `gitleaks` (todo el historial), `govulncheck` y `gosec`, con versiones
+fijas; si alguno falla, no se despliega. CodeQL va aparte, en `codeql.yml`. En local, con
+`gosec` descargado de sus releases:
+
+```bash
+go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+gosec -quiet -severity=medium -confidence=medium -exclude=G202 ./...
+```
+
+Un falso positivo de `gosec` se marca en la línea con `// #nosec <regla> -- <motivo>`. Las
+actions van fijas por SHA; Dependabot propone las actualizaciones cada semana. Cómo reportar
+una vulnerabilidad: `SECURITY.md`.
+
 ### Caché y límites HTTP
 
+- La CSP no permite estilos ni scripts en línea: un `style=""` en el HTML no se aplica. Los
+  valores calculados en JS se ponen con `element.style`.
 - Páginas HTML y `/api` responden `Cache-Control: no-store`.
 - Las plantillas piden los archivos de `/static` con `?v=<build>` (helper
   `{{asset "/static/..."}}`); el build es `RAILWAY_GIT_COMMIT_SHA` (8 primeros
@@ -104,13 +121,14 @@ formato paginado.
 
 Las mutaciones de recursos devuelven `{id, message}` con 201 al crear o 200 al
 actualizar, cambiar estado o eliminar. Usa GET para consultar el recurso completo.
-La API de sesión devuelve `{user}` al iniciar o consultar la sesión y 204 al cerrarla.
+La API de sesión devuelve `{user}` (o `{twoFactor}`, si falta el segundo paso) al iniciar o consultar la sesión y 204 al cerrarla.
 Los errores de la API usan `application/problem+json` con `type`, `title`, `status` y
 `detail`. El título y el detalle están en español.
 
 ## Railway
 
 - Variables del servicio: `MYSQL_URL=${{MySQL.MYSQL_URL}}`, `SESSION_SECRET`,
+  `TOTP_ENC_KEY` (ver *Verificación en dos pasos*),
   `COOKIE_SECURE=true` y, la primera vez, `SEED_ADMIN_PASSWORD`.
 - `TRUSTED_PROXIES` (recomendada en Railway): lista separada por comas de
   CIDR o IP del proxy que se interpone (p. ej. `100.64.0.0/10,10.0.0.0/8`).
@@ -136,6 +154,7 @@ Los errores de la API usan `application/problem+json` con `type`, `title`, `stat
 ```
 main.go                 rutas (páginas + API)
 auth/                   sesión (gorilla/sessions)
+cmd/                    herramientas de línea de comandos (catálogo SEPOMEX, restablecer 2FA)
 db/                     conexión a MySQL y esquema (schema.sql)
 models/                 consultas SQL por módulo (auth, catálogos, CRM, inventario)
 handlers/               páginas, API y middlewares (permisos, organización)
@@ -196,6 +215,27 @@ todas sus cookies ya emitidas (`users.session_version`). Las peticiones POST/PUT
 a `/api/*` y `POST /logout` deben traer `Origin` (o `Referer`) del mismo host; si no, 403.
 `GET /logout` ya no cierra sesión: salir es `POST /logout` o `POST /api/auth/logout`.
 En producción (Railway o `APP_ENV=production`) la cookie es siempre `Secure` y se envía HSTS.
+
+### Verificación en dos pasos
+
+Códigos TOTP (RFC 6238) de una app como Google Authenticator. Es obligatoria para los
+administradores y para la organización de plataforma, que la configuran al entrar; para los
+demás es opcional, en Configuración → Perfil.
+
+- `TOTP_ENC_KEY` cifra los secretos. Son 32 bytes en base64 (`openssl rand -base64 32`). En
+  producción es obligatoria: sin ella la app no arranca. Guárdala también fuera de Railway: si
+  se pierde o cambia, hay que restablecer la verificación de todas las cuentas. En local, sin
+  ella la verificación no se pide ni se puede activar.
+- Con la contraseña correcta, `POST /api/auth/login` responde `{twoFactor: "code"}` o
+  `{twoFactor: "setup"}` y no abre sesión. Siguen `POST /api/auth/2fa/verify` con `{code}`, o
+  `/2fa/setup` y `/2fa/confirm` con `{code}`. El paso del código caduca a los 5 minutos y el
+  alta a los 15.
+- Cada código sirve una vez. Tras 5 códigos incorrectos desde la misma IP (10 en total) la
+  cuenta espera hasta 15 minutos.
+- Al activarla se entregan 10 códigos de respaldo de un solo uso; en la base solo queda su SHA-256.
+- Si alguien pierde su teléfono y sus códigos, un administrador la restablece al editar al
+  empleado, o la plataforma desde Organizaciones. Si nadie puede entrar:
+  `go run ./cmd/reset-2fa correo@ejemplo.com`, con las mismas variables de MySQL que la app.
 
 ### Bitácora
 

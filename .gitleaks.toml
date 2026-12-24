@@ -1,0 +1,9 @@
+[extend]
+useDefault = true
+
+# Las pruebas usan claves inventadas. Solo se omite la regla genérica: una llave
+# con formato conocido (AWS, GitHub, Stripe...) se detecta también en las pruebas.
+[[allowlists]]
+description = "Claves inventadas de las pruebas de Go"
+targetRules = ["generic-api-key"]
+paths = ['''_test\.go$''']

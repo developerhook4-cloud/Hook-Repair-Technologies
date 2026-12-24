@@ -1,9 +1,13 @@
 package handlers
 
 import (
+	"io/fs"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -48,6 +52,47 @@ func TestHSTSSoloEnProduccion(t *testing.T) {
 	t.Setenv("RAILWAY_ENVIRONMENT_NAME", "production")
 	if v := headersFor(t).Get("Strict-Transport-Security"); v == "" {
 		t.Error("en Railway debe haber HSTS")
+	}
+}
+
+func TestPoliticaDeContenidoSinCodigoEnLinea(t *testing.T) {
+	h := headersFor(t)
+	csp := h.Get("Content-Security-Policy")
+	for _, want := range []string{"default-src 'self'", "form-action 'self'", "frame-ancestors 'none'", "object-src 'none'"} {
+		if !strings.Contains(csp, want) {
+			t.Errorf("la CSP no incluye %q: %s", want, csp)
+		}
+	}
+	for _, bad := range []string{"unsafe-inline", "unsafe-eval", "https:", "*"} {
+		if strings.Contains(csp, bad) {
+			t.Errorf("la CSP no debe permitir %q: %s", bad, csp)
+		}
+	}
+	if v := h.Get("Cross-Origin-Opener-Policy"); v != "same-origin" {
+		t.Errorf("Cross-Origin-Opener-Policy = %q", v)
+	}
+}
+
+// Con la CSP, el navegador ignora los estilos y manejadores escritos en el HTML.
+func TestSinEstilosNiManejadoresEnLinea(t *testing.T) {
+	inline := regexp.MustCompile(`(?i)<style|\sstyle=["']|\son[a-z]+=["']`)
+	for _, root := range []string{"../templates", "../static/js"} {
+		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			b, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			if m := inline.Find(b); m != nil {
+				t.Errorf("%s: %q no funciona con la CSP", path, m)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

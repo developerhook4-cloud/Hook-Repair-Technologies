@@ -36,7 +36,7 @@ func EnsurePostalCatalog() {
 	if path == "" {
 		path = defaultSepomexFile
 	}
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 G703 -- la ruta la define el operador en SEPOMEX_FILE.
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			log.Printf("Catálogo de códigos postales: no existe %s; si la tabla está vacía, cárgalo con `go run ./cmd/sepomex-import` (ver db/data/README.md).", path)
@@ -130,7 +130,7 @@ func LoadPostalCatalog(r io.Reader) (int, error) {
 		}
 		q := "INSERT INTO postal_codes (cp, colonia, tipo_asentamiento, municipio, ciudad, estado) VALUES " +
 			strings.TrimSuffix(strings.Repeat("(?,?,?,?,?,?),", rows), ",")
-		if _, err := tx.ExecContext(ctx, q, batch...); err != nil {
+		if _, err := tx.ExecContext(ctx, q, batch...); err != nil { // #nosec G701 -- q solo repite "(?,...)"; los valores van aparte.
 			return err
 		}
 		total += rows
