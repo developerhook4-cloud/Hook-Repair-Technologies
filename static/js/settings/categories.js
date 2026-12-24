@@ -21,7 +21,7 @@
       <div class="card-row">
         <div class="card-row__text">
           <div class="card-row__main">
-            <h4 class="label-normal card-row__title">${esc(c.name)}</h4>
+            <h2 class="label-normal card-row__title">${esc(c.name)}</h2>
             ${c.icon ? `<i class="${esc(c.icon)} card-row__glyph"></i>` : ''}
           </div>
           ${ui.statusPill(c.active)}

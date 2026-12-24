@@ -24,6 +24,7 @@
     }
 
     function showModal(service, categories, brands, models) {
+      const descriptionId = ui.id('service-description');
       const editing = !!service;
       const cur = {
         categoryId: editing ? service.categoryId : null,
@@ -40,8 +41,8 @@
             <div class="form-grid form-grid--roomy" data-form>
               ${ui.field({ label: 'Nombre', name: 'name', value: editing ? service.name : '', placeholder: 'Ej. Cambio de Pantalla', required: true, span: true })}
               <div class="field field--span">
-                <label class="label-normal field__label">Descripción (Opcional)</label>
-                <textarea name="description" rows="3" placeholder="Detalles del servicio..." class="textarea">${esc(editing ? service.description : '')}</textarea>
+                <label for="${descriptionId}" class="label-normal field__label">Descripción (Opcional)</label>
+                <textarea id="${descriptionId}" name="description" rows="3" placeholder="Detalles del servicio..." class="textarea">${esc(editing ? service.description : '')}</textarea>
               </div>
               ${ui.ddField({ label: 'Categoría (Opcional)', id: 'ddCategory' })}
               ${ui.ddField({ label: 'Marca (Opcional)', id: 'ddBrand' })}

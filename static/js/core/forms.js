@@ -18,20 +18,27 @@
   /** Campo de texto con etiqueta (estilo de los modales). */
   /** span: true → ocupa las dos columnas de .form-grid. */
   ui.field = function ({ label, name, value = '', type = 'text', placeholder = '', required = false, readonly = false, span = false, prefix = '', phone = false, hint = '', extra = '' }) {
-    const input = `<input type="${type}" name="${name}" value="${esc(value)}" placeholder="${esc(placeholder)}" ${readonly ? 'readonly' : ''} ${phone ? 'data-phone' : ''} ${extra}
+    const id = ui.id('field');
+    const description = `${id}-error${hint ? ` ${id}-hint` : ''}`;
+    const input = `<input id="${id}" type="${type}" name="${name}" value="${esc(value)}" placeholder="${esc(placeholder)}" ${readonly ? 'readonly' : ''} ${phone ? 'data-phone' : ''} ${extra}
+        aria-describedby="${description}"${required ? ' aria-required="true"' : ''}
         class="input${prefix ? ' input--prefixed' : ''}" ${type === 'number' ? 'step="any"' : ''}/>`;
     return `
       <div class="field${span ? ' field--span' : ''}">
-        <label class="label-normal field__label">${esc(label)}${required ? ' <span class="req">*</span>' : ''}</label>
+        <label for="${id}" class="label-normal field__label">${esc(label)}${required ? ' <span class="req" aria-hidden="true">*</span>' : ''}</label>
         ${prefix ? `<div class="field__prefix-wrap"><span class="body-normal field__prefix">${esc(prefix)}</span>${input}</div>` : input}
-        <small data-error-for="${name}" class="label-small field__error" hidden></small>${hint ? `<span class="label-small field__hint">${esc(hint)}</span>` : ''}
+        <small id="${id}-error" data-error-for="${name}" class="label-small field__error" hidden></small>${hint ? `<span id="${id}-hint" class="label-small field__hint">${esc(hint)}</span>` : ''}
       </div>`;
   };
+
+  /** Etiqueta de un selector. ui.dropdown crea el botón indicado por for. */
+  ui.ddLabel = (label, id, { required = false, className = 'label-normal field__label' } = {}) =>
+    `<label for="${esc(id)}-trigger" class="${className}">${esc(label)}${required ? ' <span class="req" aria-hidden="true">*</span>' : ''}</label>`;
 
   /** Contenedor con etiqueta para un dropdown. */
   ui.ddField = ({ label, id, required = false, span = false, extra = '' }) => `
     <div class="field${span ? ' field--span' : ''}">
-      <div class="field__label-row"><label class="label-normal field__label">${esc(label)}${required ? ' <span class="req">*</span>' : ''}</label>${extra}</div>
+      <div class="field__label-row">${ui.ddLabel(label, id, { required })}${extra}</div>
       <div id="${id}"></div>
     </div>`;
 
@@ -42,6 +49,7 @@
         const input = btn.parentElement.querySelector('input');
         const show = input.type === 'password';
         input.type = show ? 'text' : 'password';
+        btn.setAttribute('aria-label', show ? 'Ocultar contraseña' : 'Mostrar contraseña');
         btn.innerHTML = ui.icon(show ? 'eye' : 'eye-slash');
       });
     });
@@ -78,6 +86,9 @@
           const show = touched[k] && errs[k];
           el.hidden = !show;
           el.textContent = show ? errs[k] : '';
+          const field = form.querySelector(`[name="${k}"]`);
+          if (show) field?.setAttribute('aria-invalid', 'true');
+          else field?.removeAttribute('aria-invalid');
         });
         const valid = Object.keys(errs).length === 0;
         if (onChange) onChange(valid);

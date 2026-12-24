@@ -4,14 +4,14 @@
     <h2 class="heading-5 page-title">Roles, permisos y accesos.</h2>
 
     <div class="role-tabs" id="tabs">
-      <div data-tab="roles" role="button" tabindex="0" class="role-tab">
-        <h4 class="label-normal role-tab__title">Roles</h4>
-        <p class="role-tab__text">Configuración de roles.</p>
-      </div>
-      <div data-tab="permisos" role="button" tabindex="0" class="role-tab">
-        <h4 class="label-normal role-tab__title">Permisos</h4>
-        <p class="role-tab__text">Controlar a que pueda acceder cada rol.</p>
-      </div>
+      <button type="button" data-tab="roles" aria-controls="tabRoles" aria-pressed="true" class="role-tab">
+        <span class="label-normal role-tab__title">Roles</span>
+        <span class="role-tab__text">Configuración de roles.</span>
+      </button>
+      <button type="button" data-tab="permisos" aria-controls="tabPerms" aria-pressed="false" class="role-tab">
+        <span class="label-normal role-tab__title">Permisos</span>
+        <span class="role-tab__text">Controlar a que pueda acceder cada rol.</span>
+      </button>
     </div>
 
     {{/* Pestaña Roles */}}
@@ -20,7 +20,7 @@
         <div class="role-panel__bar">
           <div class="search-box search-box--compact">
             <i class="fa-solid fa-magnifying-glass"></i>
-            <input id="searchRoles" type="text" placeholder="Buscar rol..." autocomplete="off" />
+            <input id="searchRoles" type="text" aria-label="Buscar rol" placeholder="Buscar rol..." autocomplete="off" />
           </div>
           <button id="addRoleBtn" type="button" class="btn btn--primary role-panel__add">
             <i class="fa-solid fa-plus"></i> Agregar nuevo rol
@@ -37,7 +37,7 @@
         <div class="role-panel__bar">
           <div class="search-box search-box--compact search-box--perms">
             <i class="fa-solid fa-magnifying-glass"></i>
-            <input id="searchPerms" type="text" placeholder="Buscar permisos (inventario, pos, rec...)" autocomplete="off" />
+            <input id="searchPerms" type="text" aria-label="Buscar permisos" placeholder="Buscar permisos (inventario, pos, rec...)" autocomplete="off" />
           </div>
           <div id="ddRole" class="role-panel__select"></div>
         </div>

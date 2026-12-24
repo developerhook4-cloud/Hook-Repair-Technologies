@@ -21,7 +21,7 @@
     rowHtml: (m) => `
       <div class="card-row">
         <div class="card-row__text">
-          <h4 class="label-normal card-row__title">${esc(m.name)}</h4>
+          <h2 class="label-normal card-row__title">${esc(m.name)}</h2>
           <p class="body-normal card-row__sub">${esc(m.brandName || 'Sin Marca')}</p>
           ${ui.statusPill(m.active)}
         </div>

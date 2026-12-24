@@ -7,8 +7,8 @@
 
 /* Tipo de cliente */
 .client-type { font-weight: 700; }
-.client-type--distributor { background: #dbeafe; color: #3b82f6; }
-.client-type--public { background: #ffedd5; color: #f97316; }
+.client-type--distributor { background: #dbeafe; color: #1e478f; }
+.client-type--public { background: #ffedd5; color: #a0440c; }
 
 /* Modal de cliente: angosto, y ancho con la sección de distribuidor */
 .client-modal { max-width: 450px; transition: max-width 0.3s; }

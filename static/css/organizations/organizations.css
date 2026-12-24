@@ -19,6 +19,7 @@
 .org-table__tbody tr + tr { border-top: 1px solid var(--line); }
 .org-table__row { cursor: pointer; transition: background 0.2s var(--ease-out); }
 .org-table__row:hover, .org-table__row.is-selected { background: var(--accent-soft); }
+.org-table__select { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .org-table__td { padding: 15px 24px; color: var(--ink); }
 .is-right { text-align: right; }
 .org-table__empty { padding: 48px 24px; text-align: center; color: var(--muted); }

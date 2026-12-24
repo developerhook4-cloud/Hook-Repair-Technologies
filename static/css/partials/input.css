@@ -12,7 +12,7 @@
   font-size: 14px; line-height: 20px; color: var(--ink);
   transition: border-color 0.2s var(--ease-out), box-shadow 0.2s var(--ease-out);
 }
-.form-field__input::placeholder { color: #b3b6bf; }
+.form-field__input::placeholder { color: var(--muted); }
 .form-field__input:hover { border-color: var(--accent-border); }
 .form-field__input:focus { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
 .form-field__input--password { padding-right: 48px; }

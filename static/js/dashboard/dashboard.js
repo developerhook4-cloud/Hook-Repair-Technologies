@@ -47,7 +47,7 @@
       .join('');
 
     return `
-      <div class="dashboard__table-wrap">
+      <div class="dashboard__table-wrap" role="region" aria-labelledby="dashboard-stock-heading" tabindex="0">
         <table class="dashboard__table">
           <thead>
             <tr>
@@ -151,7 +151,7 @@
         <article class="page-card dashboard__panel">
           <div class="dashboard__panel-head">
             <div>
-              <h2>Alertas de inventario</h2>
+              <h2 id="dashboard-stock-heading">Alertas de inventario</h2>
               <p>Productos que requieren atención.</p>
             </div>
             <a href="/inventory/products" class="dashboard__link">Ver productos</a>

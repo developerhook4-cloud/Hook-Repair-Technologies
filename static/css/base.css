@@ -17,7 +17,7 @@
 
 /* ---------- Colores y medidas ---------- */
 :root {
-  --brand: #f1314c;
+  --brand: var(--accent);
   --brand-lighter: #fb6257;
   --brand-darker: #9b1732;
   --brand-subtle: #eecdcc;
@@ -77,10 +77,10 @@
 
   /* Estilo limpio (mismo sistema que Avante, con el rojo de Hook) */
   --ink: #1d1d22;
-  --muted: #7a7f8c;
+  --muted: #626a78;
   --line: #efe4e6;
-  --accent: #f1314c;
-  --accent-hover: #d92640;
+  --accent: #cd2841;
+  --accent-hover: #a91e36;
   --accent-soft: #fff3f5;
   --accent-100: #ffe3e8;
   --accent-border: #f5a3ae;
@@ -110,7 +110,7 @@ button, input, select, textarea { font: inherit; color: inherit; background: non
 button:not(:disabled), [role='button']:not(:disabled) { cursor: pointer; }
 table { border-collapse: collapse; }
 h1, h2, h3, h4, h5, h6 { font-size: inherit; font-weight: inherit; }
-input::placeholder, textarea::placeholder { color: var(--gray-400); }
+input::placeholder, textarea::placeholder { color: var(--muted); }
 [hidden] { display: none !important; }
 body.has-modal { overflow: hidden; }
 
@@ -138,7 +138,7 @@ input.no-spin { -moz-appearance: textfield; appearance: textfield; }
 }
 
 /* Texto de apoyo */
-.text-muted { color: var(--gray-400); }
+.text-muted { color: var(--muted); }
 .text-strong { color: var(--dark-1); font-weight: 700; }
 .text-brand { color: var(--brand); }
 .text-error { color: var(--error); }

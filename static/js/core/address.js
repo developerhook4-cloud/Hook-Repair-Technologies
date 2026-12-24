@@ -24,6 +24,7 @@
 
     let seq = 0; // descarta respuestas viejas si el usuario sigue escribiendo
     let select = null;
+    let neighborhoodLabels = [];
     let notice = null;
 
     const fire = (el) => el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -49,6 +50,8 @@
     // Quita el select de colonias y vuelve a mostrar el input de texto.
     function clearColonias() {
       const nb = field('neighborhood');
+      if (nb) neighborhoodLabels.forEach((label) => { label.htmlFor = nb.id; });
+      neighborhoodLabels = [];
       if (select) select.remove();
       select = null;
       if (nb) nb.hidden = false;
@@ -59,8 +62,10 @@
       clearColonias();
       const otra = '__otra__';
       select = document.createElement('select');
+      select.id = ui.id('postal-neighborhood');
       select.className = nb.className;
-      select.setAttribute('aria-label', 'Colonia');
+      neighborhoodLabels = Array.from(nb.labels);
+      if (!neighborhoodLabels.length) select.setAttribute('aria-label', 'Colonia');
       const opt = (value, text) => `<option value="${esc(value)}">${esc(text)}</option>`;
       select.innerHTML =
         opt('', 'Selecciona la colonia') + colonias.map((c) => opt(c.nombre, c.nombre)).join('') + opt(otra, 'Otra…');
@@ -70,19 +75,28 @@
         select.value = otra;
       }
       nb.insertAdjacentElement('beforebegin', select);
+      const labelVisibleField = () => {
+        neighborhoodLabels.forEach((label) => { label.htmlFor = nb.hidden ? select.id : nb.id; });
+        if (neighborhoodLabels.length) {
+          if (nb.hidden) select.removeAttribute('aria-label');
+          else select.setAttribute('aria-label', 'Colonia del código postal');
+        }
+      };
       const sync = () => {
         if (select.value === otra) {
           nb.hidden = false;
           if (colonias.some((c) => c.nombre === nb.value.trim())) nb.value = '';
-          nb.focus();
         } else {
           nb.hidden = true;
           nb.value = select.value;
         }
+        labelVisibleField();
+        if (!nb.hidden) nb.focus();
         fire(nb);
       };
       select.addEventListener('change', sync);
       nb.hidden = select.value !== otra;
+      labelVisibleField();
     }
 
     async function lookup(cp) {

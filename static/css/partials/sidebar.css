@@ -73,7 +73,8 @@ button.app-nav__link { border: 0; background: transparent; font-family: inherit;
   transition: opacity 0.2s var(--ease-out), transform 0.2s var(--ease-out);
 }
 .sidebar-shrink .app-nav__tip { display: block; }
-.sidebar-shrink .app-nav__link:hover .app-nav__tip { opacity: 1; transform: translateY(-50%) translateX(0); }
+.sidebar-shrink .app-nav__link:is(:hover, :focus-visible) .app-nav__tip { opacity: 1; transform: translateY(-50%) translateX(0); }
+.app-nav__link:focus-visible, .app-sidebar__toggle:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
 
 /* Celular: barra horizontal con scroll */
 @media (max-width: 900px) {

@@ -2,8 +2,8 @@
 {{/* Menú lateral principal (igual que el de Avante). core/layout.js lo
    colapsa (se recuerda en el navegador) y mueve el resaltado (blob). */}}
 <aside class="app-sidebar" id="appSidebar">
-  <button type="button" class="app-sidebar__toggle" id="sidebarToggle" aria-label="Colapsar menú" title="Colapsar">
-    <i class="fa-solid fa-chevron-left"></i>
+  <button type="button" class="app-sidebar__toggle" id="sidebarToggle" aria-controls="appSidebar" aria-expanded="true" aria-label="Colapsar menú" title="Colapsar">
+    <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
   </button>
 
   <a href="/dashboard" class="app-brand" title="Ir al inicio">
@@ -11,32 +11,32 @@
     <img src="/static/img/LOGO_RN.svg" alt="Hook Technologies" class="app-brand__logo">
   </a>
 
-  <nav class="app-nav" data-nav>
+  <nav class="app-nav" aria-label="Menú principal" data-nav>
     <span class="app-nav__blob" aria-hidden="true"></span>
-    <a href="/dashboard" class="app-nav__link{{if hasPrefix .Path "/dashboard"}} is-active{{end}}"><i class="fa-solid fa-table-cells-large"></i><span>Resumen</span><span class="app-nav__tip">Resumen</span></a>
+    <a href="/dashboard" class="app-nav__link{{if hasPrefix .Path "/dashboard"}} is-active{{end}}"{{if hasPrefix .Path "/dashboard"}} aria-current="location"{{end}}><i class="fa-solid fa-table-cells-large" aria-hidden="true"></i><span>Resumen</span><span class="app-nav__tip" aria-hidden="true">Resumen</span></a>
     {{if .Can "Organizations.View"}}
-    <a href="/organizations" class="app-nav__link{{if hasPrefix .Path "/organizations"}} is-active{{end}}"><i class="fa-solid fa-building"></i><span>Organizaciones</span><span class="app-nav__tip">Organizaciones</span></a>
+    <a href="/organizations" class="app-nav__link{{if hasPrefix .Path "/organizations"}} is-active{{end}}"{{if hasPrefix .Path "/organizations"}} aria-current="location"{{end}}><i class="fa-solid fa-building" aria-hidden="true"></i><span>Organizaciones</span><span class="app-nav__tip" aria-hidden="true">Organizaciones</span></a>
     {{end}}
     {{if .Can "Pos.View"}}
-    <a href="/point-of-sale" class="app-nav__link{{if hasPrefix .Path "/point-of-sale"}} is-active{{end}}"><i class="fa-solid fa-cash-register"></i><span>Punto de venta</span><span class="app-nav__tip">Punto de venta</span></a>
+    <a href="/point-of-sale" class="app-nav__link{{if hasPrefix .Path "/point-of-sale"}} is-active{{end}}"{{if hasPrefix .Path "/point-of-sale"}} aria-current="location"{{end}}><i class="fa-solid fa-cash-register" aria-hidden="true"></i><span>Punto de venta</span><span class="app-nav__tip" aria-hidden="true">Punto de venta</span></a>
     {{end}}
     {{if .Can "Repairs.View"}}
-    <a href="/repairs" class="app-nav__link{{if hasPrefix .Path "/repairs"}} is-active{{end}}"><i class="fa-solid fa-screwdriver-wrench"></i><span>Reparaciones</span><span class="app-nav__tip">Reparaciones</span></a>
+    <a href="/repairs" class="app-nav__link{{if hasPrefix .Path "/repairs"}} is-active{{end}}"{{if hasPrefix .Path "/repairs"}} aria-current="location"{{end}}><i class="fa-solid fa-screwdriver-wrench" aria-hidden="true"></i><span>Reparaciones</span><span class="app-nav__tip" aria-hidden="true">Reparaciones</span></a>
     {{end}}
     {{if .Can "Inventory.View"}}
-    <a href="/inventory" class="app-nav__link{{if hasPrefix .Path "/inventory"}} is-active{{end}}"><i class="fa-solid fa-boxes-stacked"></i><span>Inventario</span><span class="app-nav__tip">Inventario</span></a>
+    <a href="/inventory" class="app-nav__link{{if hasPrefix .Path "/inventory"}} is-active{{end}}"{{if hasPrefix .Path "/inventory"}} aria-current="location"{{end}}><i class="fa-solid fa-boxes-stacked" aria-hidden="true"></i><span>Inventario</span><span class="app-nav__tip" aria-hidden="true">Inventario</span></a>
     {{end}}
     {{if .Can "Reports.View"}}
-    <a href="/reports" class="app-nav__link{{if hasPrefix .Path "/reports"}} is-active{{end}}"><i class="fa-solid fa-chart-line"></i><span>Reportes</span><span class="app-nav__tip">Reportes</span></a>
+    <a href="/reports" class="app-nav__link{{if hasPrefix .Path "/reports"}} is-active{{end}}"{{if hasPrefix .Path "/reports"}} aria-current="location"{{end}}><i class="fa-solid fa-chart-line" aria-hidden="true"></i><span>Reportes</span><span class="app-nav__tip" aria-hidden="true">Reportes</span></a>
     {{end}}
-    <a href="/settings" class="app-nav__link{{if hasPrefix .Path "/settings"}} is-active{{end}}"><i class="fa-solid fa-gear"></i><span>Configuración</span><span class="app-nav__tip">Configuración</span></a>
+    <a href="/settings" class="app-nav__link{{if hasPrefix .Path "/settings"}} is-active{{end}}"{{if hasPrefix .Path "/settings"}} aria-current="location"{{end}}><i class="fa-solid fa-gear" aria-hidden="true"></i><span>Configuración</span><span class="app-nav__tip" aria-hidden="true">Configuración</span></a>
   </nav>
 
   <div class="app-nav__divider"></div>
 
-  <nav class="app-nav app-nav--plain">
+  <nav class="app-nav app-nav--plain" aria-label="Sesión">
     <form method="post" action="/logout" class="logout-form">
-      <button type="submit" data-logout class="app-nav__link app-nav__link--logout"><i class="fa-solid fa-right-from-bracket"></i><span>Cerrar sesión</span><span class="app-nav__tip">Cerrar sesión</span></button>
+      <button type="submit" data-logout class="app-nav__link app-nav__link--logout"><i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i><span>Cerrar sesión</span><span class="app-nav__tip" aria-hidden="true">Cerrar sesión</span></button>
     </form>
   </nav>
 </aside>

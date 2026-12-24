@@ -7,6 +7,7 @@
     const emailRe = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
     function openModal(supplier) {
+      const phonesId = ui.id('supplier-phones');
       const editing = !!supplier;
       const s = supplier || {};
       let active = editing ? s.active : true;
@@ -17,8 +18,8 @@
             <div class="form-stack form-stack--roomy" data-form>
               ${ui.field({ label: 'Nombre', name: 'name', value: s.name, placeholder: 'Ej. Tech Source', required: true })}
               <div class="field">
-                <label class="label-normal field__label">Teléfonos <span class="req">*</span></label>
-                <div data-phones></div>
+                <span id="${phonesId}" class="label-normal field__label">Teléfonos <span class="req" aria-hidden="true">*</span></span>
+                <div data-phones role="group" aria-labelledby="${phonesId}"></div>
               </div>
               ${ui.field({ label: 'Email', name: 'email', type: 'email', value: s.email, placeholder: 'ejemplo@proveedor.com', required: true })}
               ${editing ? ui.ddField({ label: 'Estado', id: 'ddStatus' }) : ''}
