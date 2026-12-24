@@ -244,7 +244,7 @@
           try {
             await Hook.post(endpoint, { name: name.value.trim(), permissions: toPerms(rows) });
             m.close();
-            ui.toast('Cambios guardados');
+            ui.toastSaved(false);
             load(true);
           } catch (err) {
             ui.error(err, 'Error al crear rol');
@@ -266,7 +266,7 @@
           </div>
           <div class="modal-footer">
             <button type="button" data-close class="btn btn--soft">Cancelar</button>
-            <button type="button" data-save class="btn btn--primary">Guardar</button>
+            <button type="button" data-save class="btn btn--primary">Guardar cambios</button>
           </div>
         </div>`);
       const name = m.el.querySelector('[name=name]');

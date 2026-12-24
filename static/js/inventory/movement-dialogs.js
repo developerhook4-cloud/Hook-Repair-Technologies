@@ -56,7 +56,7 @@
           cur.serials.length = n;
           for (let i = 0; i < n; i++) if (cur.serials[i] === undefined) cur.serials[i] = '';
           serialBox.innerHTML = `<div class="serial-box">
-            <p class="label-small serial-box__title">${n ? `Ingresa los ${n} IMEI / Series de las piezas que entran:` : 'Escribe la cantidad para capturar los IMEI.'}</p>
+            <p class="label-small serial-box__title">${n ? `Captura ${ui.serialCount(n)} para la entrada:` : 'Escribe la cantidad para capturar los IMEI o números de serie.'}</p>
             <div class="serial-box__grid serial-box__grid--inputs">
               ${cur.serials.map((s, i) => `<div class="serial-box__unit">
                 <label class="label-small detail-label">Unidad ${i + 1}</label>
@@ -67,7 +67,7 @@
         } else {
           const list = product.serialNumbers || [];
           serialBox.innerHTML = `<div class="serial-box">
-            <p class="label-small serial-box__title">${list.length ? 'Elige los IMEI / Series que salen (la cantidad es lo que elijas):' : 'Este producto no tiene IMEI disponibles.'}</p>
+            <p class="label-small serial-box__title">${list.length ? 'Selecciona un IMEI o número de serie por cada pieza que sale:' : 'Este producto no tiene IMEI ni números de serie disponibles.'}</p>
             <div class="serial-box__grid">
               ${list.map((s) => `<label class="check"><input type="checkbox" data-pick value="${esc(s)}" ${cur.picked.has(s) ? 'checked' : ''} /> <span>${esc(s)}</span></label>`).join('')}
             </div>
@@ -156,7 +156,7 @@
               reason: form.querySelector('[name=reason]').value.trim() || null,
             });
             m.close();
-            ui.toast('Cambios guardados');
+            ui.toastSaved(false);
             load();
           } catch (err) {
             ui.error(err, 'Error al crear movimiento');

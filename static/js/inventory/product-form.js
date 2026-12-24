@@ -79,8 +79,8 @@
                 <p data-price-warning class="label-small field__hint" role="status" hidden>Aviso: el precio de venta es menor al costo; se perderá dinero en cada venta.</p>
                 <div class="product-form__trio">
                   ${num(editing ? 'Stock actual' : 'Stock Inicial', 'inStock', editing ? p.inStock : 0, editing ? 'disabled title="El stock cambia con los movimientos de inventario"' : 'max="1000000"')}
-                  ${num('Warning Stock', 'stockWarning', editing ? p.stockWarning : 0)}
-                  ${num('P. Reorden', 'minimumReorderPoint', editing ? p.minimumReorderPoint : 0)}
+                  ${num('Stock mínimo', 'stockWarning', editing ? p.stockWarning : 0)}
+                  ${num('Punto de reorden', 'minimumReorderPoint', editing ? p.minimumReorderPoint : 0)}
                 </div>
                 <div class="product-form__serial">
                   <label class="label-normal check${editing ? ' is-disabled' : ''}">
@@ -175,6 +175,7 @@
         if (kind === 'category') {
           ui.quickAdd({
             title: 'Nueva categoría',
+            createLabel: 'Crear categoría',
             fields: [{ name: 'name', label: 'Nombre', placeholder: 'Ej. Pantallas', required: true }],
             save: async (v) => ({ id: (await Hook.post(Hook.org('categories'), { name: v.name, icon: '' })).id, name: v.name, active: true }),
             onCreated: (rec) => {
@@ -186,6 +187,7 @@
         } else if (kind === 'brand') {
           ui.quickAdd({
             title: 'Nueva marca',
+            createLabel: 'Crear marca',
             fields: [{ name: 'name', label: 'Nombre', placeholder: 'Ej. Apple', required: true }],
             save: async (v) => ({ id: (await Hook.post(Hook.org('brands'), { name: v.name })).id, name: v.name, active: true }),
             onCreated: (rec) => {
@@ -198,7 +200,8 @@
           const brand = brands.find((x) => x.id === cur.brandId);
           if (!brand) return ui.toast('Primero selecciona la marca del dispositivo.', 'error');
           ui.quickAdd({
-            title: 'Nuevo dispositivo',
+            title: 'Nuevo modelo',
+            createLabel: 'Crear modelo',
             note: `Marca: ${brand.name}`,
             fields: [{ name: 'name', label: 'Modelo', placeholder: 'Ej. iPhone 16', required: true }],
             save: async (v) => ({
@@ -217,6 +220,7 @@
         } else if (kind === 'supplier') {
           ui.quickAdd({
             title: 'Nuevo proveedor',
+            createLabel: 'Crear proveedor',
             fields: [
               { name: 'name', label: 'Nombre', placeholder: 'Ej. Tech Source', required: true },
               { name: 'phone1', label: 'Teléfono', placeholder: '662 481 9204', required: true, phone: true },
@@ -239,7 +243,7 @@
         const stock = Math.max(0, parseInt(form.querySelector('[name=inStock]').value || '0', 10) || 0);
         if (editing) {
           serialBox.hidden = !(p.isSerialized && serials.length);
-          serialBox.innerHTML = `<p class="label-small serial-box__title">IMEI / Series registrados:</p>
+          serialBox.innerHTML = `<p class="label-small serial-box__title">IMEI y números de serie registrados:</p>
             <div class="body-small serial-box__grid">${serials.map((s, i) => `<div><span class="serial-num">#${i + 1}:</span> ${esc(s)}</div>`).join('')}</div>`;
           return;
         }
@@ -249,7 +253,7 @@
         if (serialBox.hidden) return;
         while (serials.length < stock) serials.push('');
         serialBox.innerHTML = `
-          <p class="label-small serial-box__title">Ingresa los ${stock} IMEI / Series para el stock actual:</p>
+          <p class="label-small serial-box__title">Captura ${ui.serialCount(stock)} para el stock inicial:</p>
           <div class="serial-box__grid serial-box__grid--inputs">
             ${serials
               .map(
@@ -298,7 +302,7 @@
             if (editing) await Hook.put(`${endpoint}/${p.id}`, payload);
             else await Hook.post(endpoint, payload);
             m.close();
-            ui.toast('Cambios guardados');
+            ui.toastSaved(editing);
             load();
           } catch (err) {
             ui.error(err, editing ? 'Error al editar producto' : 'Error al crear producto');

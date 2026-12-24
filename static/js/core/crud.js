@@ -129,7 +129,7 @@
         onConfirm: async () => {
           await Hook.del(path);
           const reload = deletion?.reload || load;
-          const toast = () => ui.toast(labels.deleted || 'Cambios guardados');
+          const toast = () => ui.toast('Registro eliminado');
           if (deletion?.toastBeforeReload) {
             toast();
             reload(row);

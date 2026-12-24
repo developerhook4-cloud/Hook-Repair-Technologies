@@ -110,7 +110,7 @@ func (r *ProductRequest) validateCommon() error {
 		return Invalid("La marca es obligatoria.")
 	}
 	if intVal(r.StockWarning) < 0 {
-		return Invalid("El warning de stock debe ser 0 o mayor.")
+		return Invalid("El stock mínimo debe ser 0 o mayor.")
 	}
 	if intVal(r.MinimumReorderPoint) < 0 {
 		return Invalid("El punto de reorden debe ser 0 o mayor.")
@@ -121,7 +121,7 @@ func (r *ProductRequest) validateCommon() error {
 	if img := strVal(r.ImageURL); img != "" {
 		u, err := url.Parse(img)
 		if err != nil || len(img) > 2048 || !u.IsAbs() || (u.Scheme != "http" && u.Scheme != "https") {
-			return Invalid("imageUrl debe ser una URL http o https (máximo 2048 caracteres).")
+			return Invalid("La URL de la imagen no es válida. Usa http o https y hasta 2048 caracteres.")
 		}
 	}
 	return nil
@@ -456,14 +456,21 @@ func insertSerials(tx *sql.Tx, orgID, productID string, serials []string) error 
 	return nil
 }
 
-// serialsForQuantity limpia los IMEI de una entrada y exige uno por pieza.
+func serialCount(quantity int) string {
+	if quantity == 1 {
+		return "1 IMEI o número de serie"
+	}
+	return strconv.Itoa(quantity) + " IMEI o números de serie"
+}
+
+// serialsForQuantity limpia los IMEI y exige uno por pieza.
 func serialsForQuantity(in []string, qty int, productName string) ([]string, error) {
 	serials, err := cleanSerials(in)
 	if err != nil {
 		return nil, err
 	}
 	if len(serials) != qty {
-		return nil, Invalid("%s es serializado: captura los %d IMEI / series (llevas %d).", productName, qty, len(serials))
+		return nil, Invalid("%s es un producto serializado. Captura %s (llevas %d).", productName, serialCount(qty), len(serials))
 	}
 	return serials, nil
 }
@@ -498,7 +505,7 @@ func CreateProduct(orgID string, r ProductRequest) (*Product, error) {
 		return nil, Invalid("Con stock inicial 0 no se pueden registrar IMEI / series (llevas %d).", len(serials))
 	}
 	if serialized && inStock > 0 && len(serials) != inStock {
-		return nil, Invalid("Ingresa los %d IMEI / series del stock inicial (llevas %d).", inStock, len(serials))
+		return nil, Invalid("Captura %s para el stock inicial (llevas %d).", serialCount(inStock), len(serials))
 	}
 	modelIDs := r.allModelIDs()
 	if err := r.validateReferences(orgID, modelIDs); err != nil {

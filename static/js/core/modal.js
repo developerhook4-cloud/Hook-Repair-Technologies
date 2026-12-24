@@ -112,13 +112,13 @@
 
   /**
    * Modal pequeño encima del actual para dar de alta un registro.
-   *  title, fields: [{ name, label, type, placeholder, required, phone }]
+   *  title, createLabel, fields: [{ name, label, type, placeholder, required, phone }]
    *  note: texto opcional arriba de los campos
    *  validate(values) → '' o mensaje de error
    *  save(values) → Promise con el registro creado ({ id, name, ... })
    *  onCreated(record)
    */
-  ui.quickAdd = function ({ title, fields, note = '', validate, save, onCreated }) {
+  ui.quickAdd = function ({ title, createLabel, fields, note = '', validate, save, onCreated }) {
     const m = ui.modal(
       `<div class="modal-card modal-card--sm">
         <div class="modal-body">
@@ -135,7 +135,7 @@
         </div>
         <div class="modal-footer">
           <button type="button" data-close class="btn btn--muted">Cancelar</button>
-          <button type="button" data-save disabled class="btn btn--primary">Crear</button>
+          <button type="button" data-save disabled class="btn btn--primary">${esc(createLabel)}</button>
         </div>
       </div>`,
       { layer: 'top' }

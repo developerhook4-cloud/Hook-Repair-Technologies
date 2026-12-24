@@ -29,7 +29,7 @@
       const m = ui.modal(`
         <div class="modal-card modal-card--sm modal-card--visible">
           <div class="modal-body">
-            ${ui.modalHeader(editing ? 'Editar usuario' : 'Crear usuario')}
+            ${ui.modalHeader(editing ? 'Editar empleado' : 'Crear empleado')}
             <div class="form-stack form-stack--roomy" data-form>
               ${plain('Nombre', 'name', u.name, 'Nombre del empleado')}
               ${plain('Email', 'email', u.email, 'email@empresa.com', 'email')}
@@ -51,7 +51,7 @@
           </div>
           <div class="modal-footer modal-footer--soft">
             <button type="button" data-close class="btn btn--muted">Cancelar</button>
-            <button type="button" data-save class="btn btn--primary">Guardar cambios</button>
+            <button type="button" data-save class="btn btn--primary">${editing ? 'Guardar cambios' : 'Crear empleado'}</button>
           </div>
         </div>`);
       const form = m.el.querySelector('[data-form]');
@@ -107,7 +107,7 @@
               await Hook.post(endpoint, Object.assign(payload, { password: f.password, active: true }));
             }
             m.close();
-            ui.toast('Cambios guardados');
+            ui.toastSaved(editing);
             load();
           } catch (err) {
             ui.error(err);

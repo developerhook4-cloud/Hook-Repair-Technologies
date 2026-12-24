@@ -27,7 +27,7 @@
           </div>
           <div class="modal-footer modal-footer--soft">
             <button type="button" data-close class="btn btn--muted">Cancelar</button>
-            <button type="button" data-save disabled class="btn btn--primary">Guardar cambios</button>
+            <button type="button" data-save disabled class="btn btn--primary">${editing ? 'Guardar cambios' : 'Crear modelo'}</button>
           </div>
         </div>`);
       const name = m.el.querySelector('[name=name]');
@@ -57,7 +57,7 @@
             if (editing) await Hook.put(`${endpoint}/${model.id}`, payload);
             else await Hook.post(endpoint, payload);
             m.close();
-            ui.toast('Cambios guardados');
+            ui.toastSaved(editing);
             load();
           } catch (err) {
             ui.error(err, editing ? 'Error al actualizar modelo' : 'Error al crear modelo');

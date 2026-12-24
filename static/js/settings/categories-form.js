@@ -87,7 +87,7 @@
           </div>
           <div class="modal-footer">
             <button type="button" data-close class="btn btn--soft">Cancelar</button>
-            <button type="button" data-save disabled class="btn btn--primary">${editing ? 'Guardar cambios' : 'Agregar categoría'}</button>
+            <button type="button" data-save disabled class="btn btn--primary">${editing ? 'Guardar cambios' : 'Crear categoría'}</button>
           </div>
         </div>`);
       const name = m.el.querySelector('[name=name]');
@@ -104,7 +104,7 @@
             if (editing) await Hook.put(`${endpoint}/${category.id}`, payload);
             else await Hook.post(endpoint, payload);
             m.close();
-            ui.toast('Cambios guardados');
+            ui.toastSaved(editing);
             load();
           } catch (err) {
             ui.error(err, editing ? 'Error al actualizar categoría' : 'Error al crear categoría');

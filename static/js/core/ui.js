@@ -62,6 +62,10 @@
     toastTimer = setTimeout(() => t.classList.remove('is-visible'), type === 'error' ? 4500 : 3000);
   };
 
+  ui.toastSaved = (editing) => ui.toast(editing ? 'Cambios guardados' : 'Registro creado');
+
+  ui.serialCount = (quantity) => `${quantity} IMEI o ${quantity === 1 ? 'número de serie' : 'números de serie'}`;
+
   /** Muestra el error de una llamada a la API. */
   ui.error = function (err, fallback = 'Ocurrió un error.') {
     console.error(err);
@@ -98,19 +102,24 @@
     }, 0);
   };
 
-  /** Fecha ISO → "04 nov 2026" (zona local). */
-  ui.date = function (iso) {
-    if (!iso) return '';
-    const d = new Date(iso);
-    if (isNaN(d)) return String(iso);
-    return d.toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' });
+  const twoDigits = (n) => String(n).padStart(2, '0');
+
+  /** Una fecha sin hora ("2026-11-04") es ese día local; new Date la tomaría como UTC. */
+  const parseDate = (value) => new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00` : value);
+
+  /** Fecha → "04/11/2026" (zona local). */
+  ui.date = function (value) {
+    if (!value) return '';
+    const date = parseDate(value);
+    if (isNaN(date)) return String(value);
+    return `${twoDigits(date.getDate())}/${twoDigits(date.getMonth() + 1)}/${String(date.getFullYear()).padStart(4, '0')}`;
   };
 
-  /** Fecha y hora ISO → "04 nov 2026, 14:30". */
-  ui.dateTime = function (iso) {
-    if (!iso) return '';
-    const d = new Date(iso);
-    if (isNaN(d)) return String(iso);
-    return d.toLocaleString('es-MX', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  /** Fecha y hora → "04/11/2026 14:30" (zona local). */
+  ui.dateTime = function (value) {
+    if (!value) return '';
+    const date = parseDate(value);
+    if (isNaN(date)) return String(value);
+    return `${ui.date(date)} ${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}`;
   };
 })();

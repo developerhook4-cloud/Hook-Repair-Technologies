@@ -54,7 +54,7 @@
           </div>
           <div class="modal-footer modal-footer--soft">
             <button type="button" data-close class="btn btn--muted">Cancelar</button>
-            <button type="button" data-save disabled class="btn btn--primary">Guardar cambios</button>
+            <button type="button" data-save disabled class="btn btn--primary">${editing ? 'Guardar cambios' : 'Crear servicio'}</button>
           </div>
         </div>`);
 
@@ -116,7 +116,7 @@
             if (editing) await Hook.put(`${endpoint}/${service.id}`, payload);
             else await Hook.post(endpoint, payload);
             m.close();
-            ui.toast('Cambios guardados');
+            ui.toastSaved(editing);
             load();
           } catch (err) {
             ui.error(err, editing ? 'Error al actualizar servicio' : 'Error al crear servicio');

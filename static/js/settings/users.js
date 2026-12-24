@@ -8,11 +8,10 @@
     endpoint,
     container: document.getElementById('table'),
     labels: {
-      loadError: 'No se pudieron cargar los usuarios.',
-      empty: 'No se encontraron usuarios.',
-      deleteTitle: 'Eliminar usuario',
-      deleteQuestion: '¿Está seguro de que desea eliminar al usuario',
-      deleted: 'Usuario eliminado',
+      loadError: 'No se pudieron cargar los empleados.',
+      empty: 'No se encontraron empleados.',
+      deleteTitle: 'Eliminar empleado',
+      deleteQuestion: '¿Está seguro de que desea eliminar al empleado',
     },
     deletion: { toastBeforeReload: true },
     columns: [

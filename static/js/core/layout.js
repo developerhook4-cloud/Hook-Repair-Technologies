@@ -47,6 +47,13 @@
   // ── Menú de la cuenta ───────────────────────────────────────────────
   const userbar = document.getElementById('userbar');
   if (userbar) {
+    window.Hook.updateUserbar = ({ name, email }) => {
+      const initials = name.trim().split(/\s+/u).slice(0, 2).map((word) => [...word][0]).join('').toUpperCase() || '?';
+      userbar.querySelector('.userbar__name').textContent = name;
+      userbar.querySelector('.userbar__who-name').textContent = name;
+      userbar.querySelector('.userbar__who-email').textContent = email;
+      userbar.querySelectorAll('.userbar__avatar').forEach((avatar) => { avatar.textContent = initials; });
+    };
     const trigger = userbar.querySelector('.userbar__trigger');
     const setOpen = (open) => {
       userbar.classList.toggle('is-open', open);

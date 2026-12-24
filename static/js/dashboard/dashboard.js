@@ -53,7 +53,7 @@
             <tr>
               <th>Producto</th>
               <th>Existencia</th>
-              <th>Alerta</th>
+              <th>Stock mínimo</th>
               <th>Punto de reorden</th>
             </tr>
           </thead>
@@ -200,10 +200,10 @@
           <div class="dashboard__empty-icon">
             <i class="fa-solid fa-circle-exclamation"></i>
           </div>
-          <h2>No se pudo cargar el dashboard</h2>
+          <h2>No se pudo cargar el resumen</h2>
           <p>Intenta recargar la página.</p>
         </section>`;
-      ui.error(error, 'No se pudo cargar el dashboard.');
+      ui.error(error, 'No se pudo cargar el resumen.');
     }
   }
 
