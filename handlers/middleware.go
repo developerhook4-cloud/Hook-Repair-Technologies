@@ -29,13 +29,20 @@ func currentUser(c *gin.Context) *models.SessionUser {
 	return nil
 }
 
+// contentSecurityPolicy — solo recursos propios y nada en línea. data: es para el
+// QR de la verificación en dos pasos. Los anchos calculados en JS se ponen con
+// element.style, que la política permite; un atributo style="" no se aplicaría.
+const contentSecurityPolicy = "default-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+
 // SecurityHeaders — encabezados de seguridad.
 // Todo (JS, CSS, fuentes, íconos) se sirve desde el propio servidor, así que
 // la política puede quedarse en 'self'.
 func SecurityHeaders() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		h := c.Writer.Header()
-		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'")
+		h.Set("Content-Security-Policy", contentSecurityPolicy)
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		h.Set("Cross-Origin-Resource-Policy", "same-origin")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")

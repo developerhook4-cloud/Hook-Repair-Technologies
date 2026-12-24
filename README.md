@@ -5,7 +5,7 @@
 ## Correr en local
 
 ```bash
-cp .env.example .env      # llena MYSQL_PUBLIC_URL y pon COOKIE_SECURE=false
+cp .env.example .env      # llena MYSQL_URL y SEED_ADMIN_PASSWORD
 go run .
 # http://localhost:8080  →  admin@hookrepair.com / SEED_ADMIN_PASSWORD
 ```
@@ -15,7 +15,7 @@ pendientes. El esquema completo está en `db/schema.sql`.
 
 ## Pruebas
 
-Requiere **Go 1.27.4** o más nuevo (es la versión de `go.mod`; con `GOTOOLCHAIN=auto`
+Requiere **Go 1.27.5** o más nuevo (es la versión de `go.mod`; con `GOTOOLCHAIN=auto`
 Go la descarga solo).
 
 Las pruebas unitarias corren sin nada extra. Las de integración usan MySQL y se
@@ -55,8 +55,25 @@ CI hace lo mismo, publica el total en el resumen del job y falla si baja de
 `COVERAGE_MIN` (en `.github/workflows/ci.yml`). Cuando la cobertura suba, sube el
 umbral. `cover.out` está en `.gitignore`.
 
+### Seguridad en CI
+
+El job `security` corre `gitleaks` (todo el historial), `govulncheck` y `gosec`, con versiones
+fijas; si alguno falla, no se despliega. CodeQL va aparte, en `codeql.yml`. En local, con
+`gosec` descargado de sus releases:
+
+```bash
+go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+gosec -quiet -severity=medium -confidence=medium -exclude=G202 ./...
+```
+
+Un falso positivo de `gosec` se marca en la línea con `// #nosec <regla> -- <motivo>`. Las
+actions van fijas por SHA; Dependabot propone las actualizaciones cada semana. Cómo reportar
+una vulnerabilidad: `SECURITY.md`.
+
 ### Caché y límites HTTP
 
+- La CSP no permite estilos ni scripts en línea: un `style=""` en el HTML no se aplica. Los
+  valores calculados en JS se ponen con `element.style`.
 - Páginas HTML y `/api` responden `Cache-Control: no-store`.
 - Las plantillas piden los archivos de `/static` con `?v=<build>` (helper
   `{{asset "/static/..."}}`); el build es `RAILWAY_GIT_COMMIT_SHA` (8 primeros

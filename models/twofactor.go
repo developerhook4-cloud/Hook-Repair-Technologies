@@ -5,7 +5,7 @@ import (
 	"crypto/cipher"
 	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha1"
+	"crypto/sha1" // #nosec G505 -- TOTP (RFC 6238) usa HMAC-SHA1; es lo que leen las apps de códigos.
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
@@ -82,6 +82,7 @@ func InitTwoFactor() {
 
 // sealSecret cifra el secreto para ese usuario: copiado a otra cuenta no abre.
 func sealSecret(userID string, secret []byte) string {
+	// #nosec G407 -- NewGCMWithRandomNonce genera el nonce y exige recibirlo nil.
 	return base64.StdEncoding.EncodeToString(totpCipher.Seal(nil, nil, secret, []byte(userID)))
 }
 

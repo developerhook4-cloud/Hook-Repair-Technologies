@@ -29,7 +29,7 @@ func run(args []string) error {
 	if len(args) != 1 {
 		return errors.New("uso: go run ./cmd/sepomex-import <sepomex.tsv.gz>")
 	}
-	f, err := os.Open(args[0])
+	f, err := os.Open(args[0]) // #nosec G304 G703 -- la ruta la escribe quien corre el comando.
 	if err != nil {
 		return err
 	}
